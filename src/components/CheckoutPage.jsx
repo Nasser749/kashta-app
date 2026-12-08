@@ -13,8 +13,13 @@ import {
   Loader2,
   Smartphone,
   AlertCircle,
+  Sparkles,
 } from 'lucide-react';
-import { formatSAR } from '../utils/storage';
+import {
+  formatCampPriceDisplay,
+  formatSAR,
+  insertBookingToSupabase,
+} from '../utils/storage';
 import {
   getSafeCampImage,
   isValidSaudiPhone,
@@ -79,10 +84,13 @@ export default function CheckoutPage({
   const [confirmedReceipt, setConfirmedReceipt] = useState(null);
   const [copiedRef, setCopiedRef] = useState(false);
 
-  const { camp, checkIn, checkOut, guests, pricing } = draftBooking;
+  const { camp, checkIn, checkOut, guests, selectedExtras = [], pricing } = draftBooking;
+  const priceDisplay = formatCampPriceDisplay(camp);
+  const isFlexibleOrder = Boolean(pricing.isFlexiblePrice);
 
   const handlePaySubmit = (e) => {
     e.preventDefault();
+    if (isProcessing) return;
     setFormError('');
 
     if (!isValidSaudiPhone(phone)) {
@@ -90,7 +98,7 @@ export default function CheckoutPage({
       return;
     }
 
-    if (paymentMethod !== 'apple_pay') {
+    if (!isFlexibleOrder && paymentMethod !== 'apple_pay') {
       const rawDigits = cardNumber.replace(/\D/g, '');
       if (rawDigits.length < 16) {
         setFormError('يرجى إدخال رقم بطاقة مكون من 16 رقماً لإتمام محاكاة الدفع.');
@@ -113,36 +121,42 @@ export default function CheckoutPage({
     setCardHolder('');
     setIsProcessing(true);
 
-    setTimeout(() => {
-      const refCode = `KSH-${Math.floor(100000 + Math.random() * 900000)}`;
-      const methodLabel =
-        PAYMENT_METHODS.find((m) => m.id === paymentMethod)?.label || 'مدى (Mada)';
+    const refCode = `KSH-${Math.floor(100000 + Math.random() * 900000)}`;
+    const methodLabel = isFlexibleOrder
+      ? 'حسب الاتفاق مع المؤجر'
+      : PAYMENT_METHODS.find((m) => m.id === paymentMethod)?.label || 'مدى (Mada)';
 
-      const newBooking = {
-        id: refCode,
-        campId: camp.id,
-        campName: sanitizePlainText(camp.name, 100),
-        campImage: getSafeCampImage(camp.image),
-        region: sanitizePlainText(camp.region, 80),
-        category: camp.category,
-        checkIn,
-        checkOut,
-        nights: pricing.nightsCount,
-        guests,
-        pricing,
-        guestName: sanitizePlainText(guestName, 100),
-        phone: sanitizePlainText(phone, 20),
-        email: sanitizePlainText(email, 120),
-        notes: sanitizePlainText(notes, 400),
-        paymentMethod: methodLabel,
-        status: 'مؤكد',
-        createdAt: new Date().toISOString(),
-      };
+    const draftRecord = {
+      id: refCode,
+      campId: camp.id,
+      campName: sanitizePlainText(camp.name, 100),
+      campImage: getSafeCampImage(camp.image),
+      region: sanitizePlainText(camp.region, 80),
+      category: camp.category,
+      checkIn,
+      checkOut,
+      nights: pricing.nightsCount,
+      guests,
+      selectedExtras,
+      pricing,
+      guestName: sanitizePlainText(guestName, 100),
+      phone: sanitizePlainText(phone, 20),
+      email: sanitizePlainText(email, 120),
+      notes: sanitizePlainText(notes, 400),
+      paymentMethod: methodLabel,
+      status: 'مؤكد',
+      createdAt: new Date().toISOString(),
+    };
 
-      onConfirmBooking(newBooking);
-      setConfirmedReceipt(newBooking);
+    Promise.all([
+      insertBookingToSupabase(draftRecord),
+      new Promise((resolve) => setTimeout(resolve, 900)),
+    ]).then(([{ booking: savedBooking }]) => {
+      const finalBooking = savedBooking || draftRecord;
+      onConfirmBooking(finalBooking);
+      setConfirmedReceipt(finalBooking);
       setIsProcessing(false);
-    }, 1100);
+    });
   };
 
   const handleCopyRef = () => {
@@ -153,6 +167,9 @@ export default function CheckoutPage({
   };
 
   if (confirmedReceipt) {
+    const receiptExtras = Array.isArray(confirmedReceipt.selectedExtras)
+      ? confirmedReceipt.selectedExtras
+      : [];
     return (
       <div className="animate-fade-in mx-auto max-w-2xl px-4 py-10 sm:px-6">
         <div className="overflow-hidden rounded-3xl border border-[#E6D5BC] bg-white shadow-xl">
@@ -199,7 +216,9 @@ export default function CheckoutPage({
                   <span>{confirmedReceipt.region}</span>
                 </p>
                 <span className="mt-1.5 inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700">
-                  مدفوع بالكامل • {confirmedReceipt.paymentMethod}
+                  {confirmedReceipt.pricing?.isFlexiblePrice
+                    ? `مؤكد • ${confirmedReceipt.paymentMethod}`
+                    : `مدفوع بالكامل • ${confirmedReceipt.paymentMethod}`}
                 </span>
               </div>
             </div>
@@ -218,12 +237,32 @@ export default function CheckoutPage({
                 </span>
               </div>
               <div className="col-span-2 rounded-xl border border-[#F3EADC] p-3 sm:col-span-1">
-                <span className="block text-xs text-[#64707D]">المدة والضيوف</span>
+                <span className="block text-xs text-[#64707D]">النظام والضيوف</span>
                 <span className="mt-0.5 block font-extrabold text-[#181D24]">
-                  {confirmedReceipt.nights} ليالٍ • {confirmedReceipt.guests} ضيوف
+                  {confirmedReceipt.pricing?.unitLabel || 'يومي'} ({confirmedReceipt.nights} ليالٍ) •{' '}
+                  {confirmedReceipt.guests} ضيوف
                 </span>
               </div>
             </div>
+
+            {receiptExtras.length > 0 && (
+              <div className="rounded-2xl border border-[#E6D5BC] bg-[#FAF6F0]/60 p-4 text-xs">
+                <p className="mb-2 flex items-center gap-1.5 font-extrabold text-[#181D24]">
+                  <Sparkles className="h-3.5 w-3.5 text-[#A97828]" />
+                  <span>الخدمات الإضافية المختارة:</span>
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {receiptExtras.map((srv) => (
+                    <span
+                      key={srv.id}
+                      className="rounded-lg border border-[#E6D5BC] bg-white px-2.5 py-1 font-bold text-[#181D24]"
+                    >
+                      {srv.name} ({srv.price > 0 ? formatSAR(srv.price) : 'حسب الاتفاق'})
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="rounded-2xl border border-[#E6D5BC] bg-[#FAF6F0]/70 p-4 text-sm">
               <div className="mb-2 flex justify-between text-[#4A5562]">
@@ -237,8 +276,12 @@ export default function CheckoutPage({
                 </span>
               </div>
               <div className="flex justify-between border-t border-[#E6D5BC] pt-2.5 text-base font-black text-[#181D24]">
-                <span>المبلغ المدفوع</span>
-                <span className="text-[#A97828]">{formatSAR(confirmedReceipt.pricing.total)}</span>
+                <span>الإجمالي</span>
+                <span className="text-[#A97828]">
+                  {confirmedReceipt.pricing?.isFlexiblePrice
+                    ? 'حسب الاتفاق مع المؤجر'
+                    : formatSAR(confirmedReceipt.pricing?.total)}
+                </span>
               </div>
             </div>
 
@@ -344,147 +387,160 @@ export default function CheckoutPage({
                   maxLength={400}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="مثال: موعد الوصول المتوقع، طلب تجهيز حطب إضافي..."
+                  placeholder="مثال: موعد الوصول المتوقع، طلب تجهيز سوني أو حطب إضافي..."
                   className="w-full rounded-xl border border-[#E6D5BC] bg-[#FAF6F0]/60 px-3.5 py-2.5 text-sm text-[#181D24] focus:border-[#C8963E] focus:bg-white focus:outline-none"
                 />
               </div>
             </div>
           </div>
 
-          {/* Payment Method Selection */}
+          {/* Payment / Confirmation Section */}
           <div className="rounded-3xl border border-[#E6D5BC] bg-white p-6 shadow-sm">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-lg font-extrabold text-[#181D24]">وسيلة الدفع الإلكتروني</h2>
+              <h2 className="text-lg font-extrabold text-[#181D24]">
+                {isFlexibleOrder ? 'تأكيد الحجز والتنسيق مع المؤجر' : 'وسيلة الدفع الإلكتروني'}
+              </h2>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
                 <ShieldCheck className="h-4 w-4" />
                 <span>اتصال مشفر وآمن</span>
               </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {PAYMENT_METHODS.map((method) => {
-                const active = paymentMethod === method.id;
-                return (
-                  <button
-                    key={method.id}
-                    type="button"
-                    onClick={() => setPaymentMethod(method.id)}
-                    className={`flex flex-col items-start justify-between rounded-2xl border p-4 text-right transition ${
-                      active
-                        ? 'border-[#C8963E] bg-[#FAF6F0] ring-2 ring-[#C8963E]/30'
-                        : 'border-[#E6D5BC] bg-white hover:bg-[#FAF6F0]/50'
-                    }`}
-                  >
-                    <div className="mb-2 flex w-full items-center justify-between">
-                      <span
-                        className={`rounded-lg px-2 py-0.5 text-[11px] font-black tracking-wide ${
-                          method.id === 'mada'
-                            ? 'bg-sky-700 text-white'
-                            : method.id === 'apple_pay'
-                            ? 'bg-black text-white'
-                            : 'bg-[#181D24] text-[#E6B865]'
-                        }`}
-                        dir="ltr"
-                      >
-                        {method.badge}
-                      </span>
-                      <span
-                        className={`h-4 w-4 rounded-full border-2 ${
-                          active ? 'border-[#C8963E] bg-[#C8963E]' : 'border-[#C7B8A1]'
-                        }`}
-                      />
-                    </div>
-                    <span className="text-sm font-extrabold text-[#181D24]">{method.label}</span>
-                    <span className="mt-0.5 text-[11px] text-[#64707D]">{method.desc}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Dynamic Payment Form */}
-            {paymentMethod === 'apple_pay' ? (
-              <div className="mt-5 rounded-2xl border border-[#252C35] bg-[#181D24] p-5 text-center text-white">
-                <Smartphone className="mx-auto mb-2 h-8 w-8 text-[#E6B865]" />
-                <p className="text-sm font-bold">الدفع السريع عبر Apple Pay</p>
-                <p className="mt-1 text-xs text-[#C7B8A1]">
-                  سيتم تأكيد الدفع مباشرة بقيمة{' '}
-                  <span className="font-extrabold text-[#E6B865]">{formatSAR(pricing.total)}</span>{' '}
-                  عند النقر على زر إتمام الدفع أدناه.
-                </p>
+            {isFlexibleOrder ? (
+              <div className="rounded-2xl border border-[#E6D5BC] bg-[#FAF6F0] p-4 text-xs leading-relaxed font-semibold text-[#4A5562]">
+                سعر هذا المخيم محدد كـ <strong className="text-[#181D24]">حسب الاتفاق / السعر المحدد</strong>{' '}
+                بنظام (<strong className="text-[#A97828]">{pricing.unitLabel}</strong>). عند تأكيد الحجز سيتم
+                حفظ موعدك وإصدار رقم الحجز المرجعي فوراً للتنسيق المباشر مع المؤجر على تفاصيل الباقة والدفع.
               </div>
             ) : (
-              <div className="mt-5 space-y-4 rounded-2xl border border-[#E6D5BC] bg-[#FAF6F0]/60 p-4">
-                <div>
-                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[#4A5562]">
-                    <CreditCard className="h-3.5 w-3.5 text-[#A97828]" />
-                    <span>رقم البطاقة</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    inputMode="numeric"
-                    autoComplete="off"
-                    dir="ltr"
-                    value={cardNumber}
-                    onChange={(e) => setCardNumber(formatCardInput(e.target.value))}
-                    placeholder="4847 0000 0000 0000"
-                    className="w-full rounded-xl border border-[#E6D5BC] bg-white px-3.5 py-2.5 text-left font-mono text-sm font-bold text-[#181D24] focus:border-[#C8963E] focus:outline-none"
-                  />
+              <>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {PAYMENT_METHODS.map((method) => {
+                    const active = paymentMethod === method.id;
+                    return (
+                      <button
+                        key={method.id}
+                        type="button"
+                        onClick={() => setPaymentMethod(method.id)}
+                        className={`flex flex-col items-start justify-between rounded-2xl border p-4 text-right transition ${
+                          active
+                            ? 'border-[#C8963E] bg-[#FAF6F0] ring-2 ring-[#C8963E]/30'
+                            : 'border-[#E6D5BC] bg-white hover:bg-[#FAF6F0]/50'
+                        }`}
+                      >
+                        <div className="mb-2 flex w-full items-center justify-between">
+                          <span
+                            className={`rounded-lg px-2 py-0.5 text-[11px] font-black tracking-wide ${
+                              method.id === 'mada'
+                                ? 'bg-sky-700 text-white'
+                                : method.id === 'apple_pay'
+                                ? 'bg-black text-white'
+                                : 'bg-[#181D24] text-[#E6B865]'
+                            }`}
+                            dir="ltr"
+                          >
+                            {method.badge}
+                          </span>
+                          <span
+                            className={`h-4 w-4 rounded-full border-2 ${
+                              active ? 'border-[#C8963E] bg-[#C8963E]' : 'border-[#C7B8A1]'
+                            }`}
+                          />
+                        </div>
+                        <span className="text-sm font-extrabold text-[#181D24]">{method.label}</span>
+                        <span className="mt-0.5 text-[11px] text-[#64707D]">{method.desc}</span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">
-                      تاريخ الانتهاء (MM/YY)
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      inputMode="numeric"
-                      autoComplete="off"
-                      dir="ltr"
-                      value={cardExpiry}
-                      onChange={(e) => setCardExpiry(formatExpiryInput(e.target.value))}
-                      placeholder="08/29"
-                      className="w-full rounded-xl border border-[#E6D5BC] bg-white px-3.5 py-2.5 text-left font-mono text-sm font-bold text-[#181D24] focus:border-[#C8963E] focus:outline-none"
-                    />
+
+                {paymentMethod === 'apple_pay' ? (
+                  <div className="mt-5 rounded-2xl border border-[#252C35] bg-[#181D24] p-5 text-center text-white">
+                    <Smartphone className="mx-auto mb-2 h-8 w-8 text-[#E6B865]" />
+                    <p className="text-sm font-bold">الدفع السريع عبر Apple Pay</p>
+                    <p className="mt-1 text-xs text-[#C7B8A1]">
+                      سيتم تأكيد الدفع مباشرة بقيمة{' '}
+                      <span className="font-extrabold text-[#E6B865]">{formatSAR(pricing.total)}</span>{' '}
+                      عند النقر على زر إتمام الدفع أدناه.
+                    </p>
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">
-                      رمز الأمان (CVV)
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      inputMode="numeric"
-                      autoComplete="off"
-                      maxLength={4}
-                      dir="ltr"
-                      value={cardCvv}
-                      onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                      placeholder="123"
-                      className="w-full rounded-xl border border-[#E6D5BC] bg-white px-3.5 py-2.5 text-left font-mono text-sm font-bold text-[#181D24] focus:border-[#C8963E] focus:outline-none"
-                    />
+                ) : (
+                  <div className="mt-5 space-y-4 rounded-2xl border border-[#E6D5BC] bg-[#FAF6F0]/60 p-4">
+                    <div>
+                      <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[#4A5562]">
+                        <CreditCard className="h-3.5 w-3.5 text-[#A97828]" />
+                        <span>رقم البطاقة</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        inputMode="numeric"
+                        autoComplete="off"
+                        dir="ltr"
+                        value={cardNumber}
+                        onChange={(e) => setCardNumber(formatCardInput(e.target.value))}
+                        placeholder="4847 0000 0000 0000"
+                        className="w-full rounded-xl border border-[#E6D5BC] bg-white px-3.5 py-2.5 text-left font-mono text-sm font-bold text-[#181D24] focus:border-[#C8963E] focus:outline-none"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">
+                          تاريخ الانتهاء (MM/YY)
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          inputMode="numeric"
+                          autoComplete="off"
+                          dir="ltr"
+                          value={cardExpiry}
+                          onChange={(e) => setCardExpiry(formatExpiryInput(e.target.value))}
+                          placeholder="08/29"
+                          className="w-full rounded-xl border border-[#E6D5BC] bg-white px-3.5 py-2.5 text-left font-mono text-sm font-bold text-[#181D24] focus:border-[#C8963E] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">
+                          رمز الأمان (CVV)
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          inputMode="numeric"
+                          autoComplete="off"
+                          maxLength={4}
+                          dir="ltr"
+                          value={cardCvv}
+                          onChange={(e) =>
+                            setCardCvv(e.target.value.replace(/\D/g, '').slice(0, 4))
+                          }
+                          placeholder="123"
+                          className="w-full rounded-xl border border-[#E6D5BC] bg-white px-3.5 py-2.5 text-left font-mono text-sm font-bold text-[#181D24] focus:border-[#C8963E] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">
+                        الاسم على البطاقة
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={80}
+                        autoComplete="off"
+                        value={cardHolder}
+                        onChange={(e) => setCardHolder(e.target.value)}
+                        placeholder="ABDULLAH ALOTAIBI"
+                        className="w-full rounded-xl border border-[#E6D5BC] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#181D24] focus:border-[#C8963E] focus:outline-none"
+                      />
+                    </div>
+                    <p className="text-[11px] font-medium text-[#64707D]">
+                      محاكاة دفع آمنة: لا يتم حفظ أو تخزين أي بيانات بطاقة مصرفية في المتصفح.
+                    </p>
                   </div>
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">
-                    الاسم على البطاقة
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={80}
-                    autoComplete="off"
-                    value={cardHolder}
-                    onChange={(e) => setCardHolder(e.target.value)}
-                    placeholder="ABDULLAH ALOTAIBI"
-                    className="w-full rounded-xl border border-[#E6D5BC] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#181D24] focus:border-[#C8963E] focus:outline-none"
-                  />
-                </div>
-                <p className="text-[11px] font-medium text-[#64707D]">
-                  محاكاة دفع آمنة: لا يتم حفظ أو تخزين أي بيانات بطاقة مصرفية في المتصفح.
-                </p>
-              </div>
+                )}
+              </>
             )}
 
             {formError && (
@@ -502,8 +558,10 @@ export default function CheckoutPage({
               {isProcessing ? (
                 <>
                   <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>جاري معالجة الدفع وتأكيد الحجز...</span>
+                  <span>جاري تأكيد وحفظ الحجز...</span>
                 </>
+              ) : isFlexibleOrder ? (
+                <span>تأكيد الحجز الآن (حسب الاتفاق)</span>
               ) : (
                 <span>تأكيد ودفع {formatSAR(pricing.total)}</span>
               )}
@@ -523,9 +581,14 @@ export default function CheckoutPage({
                 className="h-20 w-24 shrink-0 rounded-2xl object-cover"
               />
               <div>
-                <span className="rounded-full bg-[#F3EADC] px-2.5 py-0.5 text-[11px] font-bold text-[#A97828]">
-                  {camp.category}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full bg-[#F3EADC] px-2.5 py-0.5 text-[11px] font-bold text-[#A97828]">
+                    {camp.category}
+                  </span>
+                  <span className="rounded-full border border-[#E6D5BC] bg-[#FAF6F0] px-2.5 py-0.5 text-[11px] font-bold text-[#181D24]">
+                    {priceDisplay.unitLabel}
+                  </span>
+                </div>
                 <h4 className="mt-1 text-base font-extrabold text-[#181D24]">{camp.name}</h4>
                 <p className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[#64707D]">
                   <MapPin className="h-3.5 w-3.5 text-[#A97828]" />
@@ -562,24 +625,66 @@ export default function CheckoutPage({
               </div>
             </div>
 
+            {selectedExtras.length > 0 && (
+              <div className="mb-4 rounded-2xl border border-[#F3EADC] bg-[#FAF6F0]/60 p-3 text-xs">
+                <p className="mb-1.5 flex items-center gap-1 font-extrabold text-[#181D24]">
+                  <Sparkles className="h-3.5 w-3.5 text-[#A97828]" />
+                  <span>الخدمات الإضافية المختارة:</span>
+                </p>
+                <ul className="space-y-1 text-[#4A5562]">
+                  {selectedExtras.map((srv) => (
+                    <li key={srv.id} className="flex justify-between font-semibold">
+                      <span>{srv.name}</span>
+                      <span className="font-bold text-[#A97828]">
+                        {srv.price > 0 ? formatSAR(srv.price) : 'حسب الاتفاق'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <div className="space-y-2 rounded-2xl border border-[#E6D5BC] bg-[#FAF6F0] p-4 text-sm">
               <div className="flex justify-between text-[#4A5562]">
                 <span>
-                  {formatSAR(camp.pricePerNight)} × {pricing.nightsCount} ليالٍ
+                  التسعير الأساسي ({pricing.unitLabel} • {pricing.nightsCount} ليالٍ)
                 </span>
-                <span className="font-bold text-[#181D24]">{formatSAR(pricing.subtotal)}</span>
+                <span className="font-bold text-[#181D24]">
+                  {pricing.isBaseFlexible ? 'حسب الاتفاق' : formatSAR(pricing.subtotal)}
+                </span>
               </div>
-              <div className="flex justify-between text-[#4A5562]">
-                <span>رسوم التجهيز والضيافة</span>
-                <span className="font-bold text-[#181D24]">{formatSAR(pricing.serviceFee)}</span>
-              </div>
-              <div className="flex justify-between text-[#4A5562]">
-                <span>ضريبة القيمة المضافة (15%)</span>
-                <span className="font-bold text-[#181D24]">{formatSAR(pricing.vat)}</span>
-              </div>
+
+              {selectedExtras.length > 0 && (
+                <div className="flex justify-between text-[#4A5562]">
+                  <span>الخدمات الإضافية</span>
+                  <span className="font-bold text-[#181D24]">
+                    {pricing.extrasTotal > 0 ? formatSAR(pricing.extrasTotal) : 'حسب الاتفاق'}
+                  </span>
+                </div>
+              )}
+
+              {!isFlexibleOrder && (
+                <>
+                  {pricing.serviceFee > 0 && (
+                    <div className="flex justify-between text-[#4A5562]">
+                      <span>رسوم التجهيز والضيافة</span>
+                      <span className="font-bold text-[#181D24]">
+                        {formatSAR(pricing.serviceFee)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between text-[#4A5562]">
+                    <span>ضريبة القيمة المضافة (15%)</span>
+                    <span className="font-bold text-[#181D24]">{formatSAR(pricing.vat)}</span>
+                  </div>
+                </>
+              )}
+
               <div className="flex justify-between border-t border-[#E6D5BC] pt-2.5 text-base font-black text-[#181D24]">
                 <span>الإجمالي المستحق</span>
-                <span className="text-[#A97828]">{formatSAR(pricing.total)}</span>
+                <span className="text-[#A97828]">
+                  {isFlexibleOrder ? 'حسب الاتفاق / السعر المحدد' : formatSAR(pricing.total)}
+                </span>
               </div>
             </div>
           </div>

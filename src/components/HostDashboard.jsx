@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   PlusCircle,
   Tent,
@@ -9,15 +9,27 @@ import {
   Banknote,
   CalendarCheck,
   AlertCircle,
+  Loader2,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import {
   AMENITY_OPTIONS,
   CATEGORY_OPTIONS,
+  EXTRA_SERVICE_PRESETS,
   IMAGE_PRESETS,
+  PRICING_TYPE_OPTIONS,
   REGION_OPTIONS,
 } from '../data/camps';
 import { AmenityIcon } from './AmenityBadge';
-import { formatSAR } from '../utils/storage';
+import {
+  deleteCampFromSupabase,
+  fetchBookingsFromSupabase,
+  fetchCampsFromSupabase,
+  formatCampPriceDisplay,
+  formatSAR,
+  insertCampToSupabase,
+} from '../utils/storage';
 import {
   getSafeCampImage,
   sanitizePlainText,
@@ -27,6 +39,8 @@ import {
 export default function HostDashboard({
   customCamps,
   bookings,
+  onSyncCamps,
+  onSyncBookings,
   onAddCamp,
   onDeleteCustomCamp,
   onSelectCamp,
@@ -34,7 +48,9 @@ export default function HostDashboard({
   const [name, setName] = useState('');
   const [region, setRegion] = useState(REGION_OPTIONS[0]);
   const [category, setCategory] = useState(CATEGORY_OPTIONS[0]);
-  const [pricePerNight, setPricePerNight] = useState('1200');
+  const [pricingType, setPricingType] = useState('daily');
+  const [customPackageLabel, setCustomPackageLabel] = useState('');
+  const [priceInput, setPriceInput] = useState('');
   const [capacity, setCapacity] = useState('25');
   const [hostName, setHostName] = useState('');
   const [googleMapsUrl, setGoogleMapsUrl] = useState('');
@@ -45,11 +61,35 @@ export default function HostDashboard({
     'إنارة',
     'دورات مياه',
   ]);
+  const [extraServices, setExtraServices] = useState([]);
+  const [extraNameInput, setExtraNameInput] = useState('');
+  const [extraPriceInput, setExtraPriceInput] = useState('');
+
   const [selectedImage, setSelectedImage] = useState(IMAGE_PRESETS[0].url);
   const [successMsg, setSuccessMsg] = useState('');
   const [mapError, setMapError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
 
-  // Strictly isolate Host metrics to camps published by this Host (never mix Renter bookings on platform camps)
+  const mapInputRef = useRef(null);
+  const toastTimerRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([fetchCampsFromSupabase(), fetchBookingsFromSupabase()]).then(
+      ([remoteCamps, remoteBookings]) => {
+        if (!active) return;
+        onSyncCamps?.(remoteCamps);
+        onSyncBookings?.(remoteBookings);
+      }
+    );
+    return () => {
+      active = false;
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, [onSyncCamps, onSyncBookings]);
+
+  // Strictly isolate Host metrics to camps published by this Host
   const hostCampIds = new Set(customCamps.map((c) => c.id));
   const activeBookings = bookings.filter(
     (b) => hostCampIds.has(b.campId) && b.status !== 'ملغي'
@@ -62,54 +102,158 @@ export default function HostDashboard({
     );
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    setMapError('');
+  const handleAddExtraService = (presetName) => {
+    const rawTitle = typeof presetName === 'string' ? presetName : extraNameInput;
+    const cleanTitle = sanitizePlainText(rawTitle, 80);
+    if (!cleanTitle) return;
 
+    if (extraServices.some((item) => item.name === cleanTitle)) {
+      if (typeof presetName !== 'string') {
+        setExtraNameInput('');
+        setExtraPriceInput('');
+      }
+      return;
+    }
+
+    const parsedExtraPrice =
+      typeof presetName === 'string' ? 0 : Math.max(0, Number(extraPriceInput) || 0);
+
+    setExtraServices((prev) => [
+      ...prev.slice(0, 14),
+      {
+        id: `ext-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanTitle,
+        price: parsedExtraPrice,
+      },
+    ]);
+
+    if (typeof presetName !== 'string') {
+      setExtraNameInput('');
+      setExtraPriceInput('');
+    }
+  };
+
+  const handleRemoveExtraService = (id) => {
+    setExtraServices((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    setMapError('');
+    setSuccessMsg('');
+
+    // Strictly validate Google Maps URL or coordinates BEFORE saving anywhere
     const mapCheck = validateGoogleMapsInput(googleMapsUrl);
     if (!mapCheck.valid) {
       setMapError(mapCheck.error);
+      mapInputRef.current?.focus();
       return;
     }
 
     const cleanName = sanitizePlainText(name, 100);
     const cleanHost = sanitizePlainText(hostName, 80);
     const cleanDesc = sanitizePlainText(description, 800);
+    if (!cleanName || !cleanHost || !cleanDesc) {
+      return;
+    }
 
-    const newCamp = {
+    const numericPrice = priceInput.trim() === '' ? 0 : Math.max(0, Number(priceInput) || 0);
+
+    // Commit any pending typed extra service if user forgot to click "+ إضافة"
+    let finalExtras = [...extraServices];
+    const pendingExtraName = sanitizePlainText(extraNameInput, 80);
+    if (pendingExtraName && !finalExtras.some((item) => item.name === pendingExtraName)) {
+      finalExtras.push({
+        id: `ext-${Date.now()}`,
+        name: pendingExtraName,
+        price: Math.max(0, Number(extraPriceInput) || 0),
+      });
+    }
+
+    const draftCamp = {
       id: `custom-camp-${Date.now()}`,
-      name: cleanName || 'مخيم بري',
+      name: cleanName,
       region: REGION_OPTIONS.includes(region) ? region : REGION_OPTIONS[0],
       category: CATEGORY_OPTIONS.includes(category) ? category : CATEGORY_OPTIONS[0],
-      pricePerNight: Math.min(50000, Math.max(200, Number(pricePerNight) || 1000)),
+      pricingType,
+      customPackageLabel:
+        pricingType === 'custom' ? sanitizePlainText(customPackageLabel, 60) : '',
+      pricePerNight: Math.min(100000, numericPrice),
+      extraServices: finalExtras,
       capacity: Math.min(200, Math.max(2, Math.floor(Number(capacity) || 20))),
       rating: 5.0,
       reviewsCount: 1,
       image: getSafeCampImage(selectedImage),
-      hostName: cleanHost || 'مؤجر معتمد',
+      hostName: cleanHost,
       coordinates: mapCheck.coordinates || '25.2410° N, 46.6520° E',
       googleMapsUrl: mapCheck.url,
       distanceFromCity: 'وصول ميسر من الطريق الرئيسي',
       roadAccess: 'طريق ممهد مناسب لجميع السيارات',
       amenities: selectedAmenities.length ? selectedAmenities : ['بيت شعر', 'جلسة نار'],
       bookedDates: [],
-      description:
-        cleanDesc ||
-        'مخيم بري مجهز بالكامل بأحدث وسائل الراحة والضيافة العربية الأصيلة.',
+      description: cleanDesc,
       isCustomHost: true,
     };
 
-    onAddCamp(newCamp);
-    setSuccessMsg(`تمت إضافة "${newCamp.name}" بنجاح إلى قائمة المخيمات!`);
-    setName('');
-    setHostName('');
-    setGoogleMapsUrl('');
-    setDescription('');
-    setTimeout(() => setSuccessMsg(''), 4500);
+    setIsSubmitting(true);
+    try {
+      const { camp: savedCamp, validationError } = await insertCampToSupabase(draftCamp);
+      if (!savedCamp || validationError) {
+        setMapError(validationError || 'تعذر حفظ المخيم، يرجى التحقق من رابط الموقع.');
+        setIsSubmitting(false);
+        return;
+      }
+
+      onAddCamp(savedCamp);
+      setSuccessMsg(`تم نشر المخيم بنجاح (${savedCamp.name})`);
+      setName('');
+      setHostName('');
+      setGoogleMapsUrl('');
+      setDescription('');
+      setPriceInput('');
+      setCustomPackageLabel('');
+      setExtraServices([]);
+      setExtraNameInput('');
+      setExtraPriceInput('');
+
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setSuccessMsg(''), 5500);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleDeleteCamp = async (campId) => {
+    setDeletingId(campId);
+    await deleteCampFromSupabase(campId);
+    onDeleteCustomCamp(campId);
+    setDeletingId(null);
   };
 
   return (
     <div className="animate-fade-in mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+      {/* Floating Green Confirmation Toast */}
+      {successMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 left-6 z-50 flex items-center gap-3 rounded-2xl border border-emerald-300 bg-emerald-600 px-5 py-3.5 text-sm font-extrabold text-white shadow-xl shadow-emerald-900/20"
+        >
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-white" />
+          <span>{successMsg}</span>
+          <button
+            type="button"
+            onClick={() => setSuccessMsg('')}
+            className="mr-1 rounded-lg p-1 text-emerald-100 hover:bg-white/15 hover:text-white"
+            aria-label="إغلاق الإشعار"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -119,7 +263,7 @@ export default function HostDashboard({
           <div>
             <h1 className="text-2xl font-black text-[#181D24]">لوحة المؤجر</h1>
             <p className="text-sm text-[#64707D]">
-              أضف مخيمك البري واستقبل الحجوزات الفورية عبر منصة كشتة
+              أضف مخيمك البري وحدد نظام التسعير والخدمات الإضافية بمرونة كاملة
             </p>
           </div>
         </div>
@@ -151,8 +295,8 @@ export default function HostDashboard({
       </div>
 
       {successMsg && (
-        <div className="mb-6 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3.5 text-sm font-extrabold text-emerald-800">
-          <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+        <div className="mb-6 flex items-center gap-2 rounded-2xl border border-emerald-300 bg-emerald-50 px-5 py-3.5 text-sm font-extrabold text-emerald-800">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
           <span>{successMsg}</span>
         </div>
       )}
@@ -219,18 +363,54 @@ export default function HostDashboard({
               </div>
             </div>
 
+            {/* Rental Period / Pricing Type */}
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">
+                نظام التأجير / مدة الحجز *
+              </label>
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#E6D5BC] bg-[#FAF6F0]/60 p-1.5 sm:grid-cols-4">
+                {PRICING_TYPE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPricingType(opt.id)}
+                    className={`rounded-lg px-2 py-2 text-xs font-bold transition ${
+                      pricingType === opt.id
+                        ? 'bg-[#181D24] text-[#E6B865] shadow-sm'
+                        : 'text-[#4A5562] hover:bg-[#F3EADC]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {pricingType === 'custom' && (
+                <div className="mt-2.5">
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={customPackageLabel}
+                    onChange={(e) => setCustomPackageLabel(e.target.value)}
+                    placeholder="مسمى الباقة المخصصة (مثال: باقة ويكند شاملة سوني وحطب)"
+                    className="w-full rounded-xl border border-[#E6D5BC] bg-[#FAF6F0]/60 px-3.5 py-2 text-xs font-semibold text-[#181D24] focus:border-[#C8963E] focus:bg-white focus:outline-none"
+                  />
+                </div>
+              )}
+            </div>
+
             <div>
               <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">
-                السعر لليلة (ر.س) *
+                السعر بالريال (أو اتركه فارغاً ليكون حسب الاتفاق)
               </label>
               <input
                 type="number"
-                required
-                min="200"
-                max="15000"
-                value={pricePerNight}
-                onChange={(e) => setPricePerNight(e.target.value)}
-                className="w-full rounded-xl border border-[#E6D5BC] bg-[#FAF6F0]/60 px-3.5 py-2.5 text-sm font-bold text-[#181D24] focus:border-[#C8963E] focus:bg-white focus:outline-none"
+                min="0"
+                max="100000"
+                value={priceInput}
+                onChange={(e) => setPriceInput(e.target.value)}
+                placeholder="حسب الاتفاق / السعر المحدد"
+                className="w-full rounded-xl border border-[#E6D5BC] bg-[#FAF6F0]/60 px-3.5 py-2.5 text-sm font-bold text-[#181D24] placeholder:font-normal placeholder:text-[#8C96A2] focus:border-[#C8963E] focus:bg-white focus:outline-none"
               />
             </div>
 
@@ -247,6 +427,93 @@ export default function HostDashboard({
                 onChange={(e) => setCapacity(e.target.value)}
                 className="w-full rounded-xl border border-[#E6D5BC] bg-[#FAF6F0]/60 px-3.5 py-2.5 text-sm font-bold text-[#181D24] focus:border-[#C8963E] focus:bg-white focus:outline-none"
               />
+            </div>
+
+            {/* Extra Services / Add-ons */}
+            <div className="sm:col-span-2 rounded-2xl border border-[#E6D5BC] bg-[#FAF6F0]/50 p-4">
+              <div className="mb-2 flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4 text-[#A97828]" />
+                <label className="text-xs font-extrabold text-[#181D24]">
+                  خدمات إضافية وتسعيرها (اختياري)
+                </label>
+              </div>
+              <p className="mb-3 text-[11px] text-[#64707D]">
+                أضف تجهيزات اختيارية مثل بلايستيشن / سوني، حطب، أو ضيافة مع تحديد سعرها أو تركه حسب الاتفاق.
+              </p>
+
+              {/* Quick Preset Chips */}
+              <div className="mb-3 flex flex-wrap gap-1.5">
+                {EXTRA_SERVICE_PRESETS.map((preset) => {
+                  const alreadyAdded = extraServices.some((item) => item.name === preset);
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      disabled={alreadyAdded}
+                      onClick={() => handleAddExtraService(preset)}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                        alreadyAdded
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 opacity-75'
+                          : 'border-[#E6D5BC] bg-white text-[#4A5562] hover:border-[#C8963E] hover:bg-[#F3EADC]'
+                      }`}
+                    >
+                      {alreadyAdded ? `✓ ${preset}` : `+ ${preset}`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Custom Extra Input Row */}
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={extraNameInput}
+                  onChange={(e) => setExtraNameInput(e.target.value)}
+                  placeholder="اسم الخدمة (مثال: بلايستيشن 5 + شاشة)"
+                  className="flex-1 rounded-xl border border-[#E6D5BC] bg-white px-3 py-2 text-xs text-[#181D24] focus:border-[#C8963E] focus:outline-none"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  max="50000"
+                  value={extraPriceInput}
+                  onChange={(e) => setExtraPriceInput(e.target.value)}
+                  placeholder="السعر ر.س (أو فارغ = حسب الاتفاق)"
+                  className="w-full rounded-xl border border-[#E6D5BC] bg-white px-3 py-2 text-xs text-[#181D24] focus:border-[#C8963E] focus:outline-none sm:w-52"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleAddExtraService()}
+                  className="rounded-xl bg-[#181D24] px-4 py-2 text-xs font-extrabold text-[#E6B865] transition hover:bg-[#252C35]"
+                >
+                  إضافة
+                </button>
+              </div>
+
+              {extraServices.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {extraServices.map((srv) => (
+                    <span
+                      key={srv.id}
+                      className="inline-flex items-center gap-2 rounded-xl border border-[#C8963E]/40 bg-white px-3 py-1.5 text-xs font-bold text-[#181D24] shadow-xs"
+                    >
+                      <span>{srv.name}</span>
+                      <span className="rounded-md bg-[#F3EADC] px-1.5 py-0.5 text-[11px] font-extrabold text-[#A97828]">
+                        {srv.price > 0 ? formatSAR(srv.price) : 'حسب الاتفاق'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveExtraService(srv.id)}
+                        className="text-rose-500 hover:text-rose-700"
+                        aria-label={`حذف ${srv.name}`}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="sm:col-span-2">
@@ -269,6 +536,7 @@ export default function HostDashboard({
                 رابط موقع المخيم على خرائط جوجل *
               </label>
               <input
+                ref={mapInputRef}
                 type="text"
                 required
                 maxLength={500}
@@ -279,9 +547,10 @@ export default function HostDashboard({
                   if (mapError) setMapError('');
                 }}
                 placeholder="https://maps.app.goo.gl/... أو 25.2145, 46.6782"
+                aria-invalid={Boolean(mapError)}
                 className={`w-full rounded-xl border bg-[#FAF6F0]/60 px-3.5 py-2.5 text-left text-sm text-[#181D24] focus:bg-white focus:outline-none ${
                   mapError
-                    ? 'border-rose-400 focus:border-rose-500'
+                    ? 'border-rose-400 ring-2 ring-rose-200 focus:border-rose-500'
                     : 'border-[#E6D5BC] focus:border-[#C8963E]'
                 }`}
               />
@@ -335,7 +604,9 @@ export default function HostDashboard({
                       onClick={() => setSelectedImage(preset.url)}
                       title={preset.label}
                       className={`overflow-hidden rounded-xl border-2 transition ${
-                        active ? 'border-[#C8963E] ring-2 ring-[#C8963E]/30' : 'border-transparent opacity-75 hover:opacity-100'
+                        active
+                          ? 'border-[#C8963E] ring-2 ring-[#C8963E]/30'
+                          : 'border-transparent opacity-75 hover:opacity-100'
                       }`}
                     >
                       <img
@@ -367,9 +638,17 @@ export default function HostDashboard({
 
           <button
             type="submit"
-            className="w-full rounded-xl bg-gradient-to-l from-[#D9A74A] to-[#C8963E] py-3.5 text-sm font-black text-[#181D24] shadow-md shadow-[#C8963E]/25 transition hover:brightness-105"
+            disabled={isSubmitting}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-l from-[#D9A74A] to-[#C8963E] py-3.5 text-sm font-black text-[#181D24] shadow-md shadow-[#C8963E]/25 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-65"
           >
-            نشر المخيم في المنصة
+            {isSubmitting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>جاري حفظ ونشر المخيم...</span>
+              </>
+            ) : (
+              <span>نشر المخيم في المنصة</span>
+            )}
           </button>
         </form>
 
@@ -386,48 +665,60 @@ export default function HostDashboard({
               </div>
             ) : (
               <div className="space-y-3">
-                {customCamps.map((camp) => (
-                  <div
-                    key={camp.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-[#E6D5BC] bg-[#FAF6F0]/60 p-3"
-                  >
+                {customCamps.map((camp) => {
+                  const priceDisplay = formatCampPriceDisplay(camp);
+                  return (
                     <div
-                      onClick={() => onSelectCamp(camp)}
-                      className="flex cursor-pointer items-center gap-3"
+                      key={camp.id}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-[#E6D5BC] bg-[#FAF6F0]/60 p-3"
                     >
-                      <img
-                        src={getSafeCampImage(camp.image)}
-                        alt={camp.name}
-                        className="h-16 w-20 rounded-xl object-cover"
-                      />
-                      <div>
-                        <h3 className="text-sm font-extrabold text-[#181D24] hover:text-[#A97828]">
-                          {camp.name}
-                        </h3>
-                        <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-[#64707D]">
-                          <MapPin className="h-3 w-3 text-[#A97828]" />
-                          <span>{camp.region}</span>
-                        </p>
-                        <div className="mt-1 flex items-center gap-2 text-xs font-extrabold text-[#A97828]">
-                          <span>{formatSAR(camp.pricePerNight)}</span>
-                          <span className="text-[#8C96A2]">•</span>
-                          <span className="inline-flex items-center gap-0.5 text-[#4A5562]">
-                            <Users className="h-3 w-3" /> {camp.capacity}
-                          </span>
+                      <div
+                        onClick={() => onSelectCamp(camp)}
+                        className="flex cursor-pointer items-center gap-3"
+                      >
+                        <img
+                          src={getSafeCampImage(camp.image)}
+                          alt={camp.name}
+                          className="h-16 w-20 rounded-xl object-cover"
+                        />
+                        <div>
+                          <h3 className="text-sm font-extrabold text-[#181D24] hover:text-[#A97828]">
+                            {camp.name}
+                          </h3>
+                          <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-[#64707D]">
+                            <MapPin className="h-3 w-3 text-[#A97828]" />
+                            <span>{camp.region}</span>
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-[#A97828]">
+                            <span>
+                              {priceDisplay.isFlexible
+                                ? `حسب الاتفاق • ${priceDisplay.unitLabel}`
+                                : `${priceDisplay.shortText} / ${priceDisplay.unitLabel}`}
+                            </span>
+                            <span className="text-[#8C96A2]">•</span>
+                            <span className="inline-flex items-center gap-0.5 text-[#4A5562]">
+                              <Users className="h-3 w-3" /> {camp.capacity}
+                            </span>
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <button
-                      type="button"
-                      onClick={() => onDeleteCustomCamp(camp.id)}
-                      title="حذف المخيم"
-                      className="rounded-lg p-2 text-rose-600 transition hover:bg-rose-50"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))}
+                      <button
+                        type="button"
+                        disabled={deletingId === camp.id}
+                        onClick={() => handleDeleteCamp(camp.id)}
+                        title="حذف المخيم"
+                        className="rounded-lg p-2 text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        {deletingId === camp.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

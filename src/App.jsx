@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Tent, SearchX } from 'lucide-react';
 import Navbar from './components/Navbar';
 import InstallPwaBanner from './components/InstallPwaBanner';
@@ -14,6 +14,8 @@ import ContactPage from './components/ContactPage';
 import TermsPage from './components/TermsPage';
 import { INITIAL_CAMPS } from './data/camps';
 import {
+  fetchBookingsFromSupabase,
+  fetchCampsFromSupabase,
   loadBookings,
   loadCustomCamps,
   saveBookings,
@@ -35,6 +37,21 @@ export default function App() {
   const [selectedCampId, setSelectedCampId] = useState(null);
   const [draftBooking, setDraftBooking] = useState(null);
   const [isInstallGuideOpen, setIsInstallGuideOpen] = useState(false);
+
+  // Sync custom camps and bookings from live Supabase database (with localStorage fallback)
+  useEffect(() => {
+    let active = true;
+    Promise.all([fetchCampsFromSupabase(), fetchBookingsFromSupabase()]).then(
+      ([remoteCamps, remoteBookings]) => {
+        if (!active) return;
+        setCustomCamps(remoteCamps);
+        setBookings(remoteBookings);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const allCamps = useMemo(() => [...customCamps, ...INITIAL_CAMPS], [customCamps]);
 
@@ -87,7 +104,7 @@ export default function App() {
 
   const handleConfirmBooking = (newBooking) => {
     setBookings((prev) => {
-      const updated = [newBooking, ...prev];
+      const updated = [newBooking, ...prev.filter((b) => b.id !== newBooking.id)];
       saveBookings(updated);
       return updated;
     });
@@ -105,7 +122,7 @@ export default function App() {
 
   const handleAddCamp = (newCamp) => {
     setCustomCamps((prev) => {
-      const updated = [newCamp, ...prev];
+      const updated = [newCamp, ...prev.filter((c) => c.id !== newCamp.id)];
       saveCustomCamps(updated);
       return updated;
     });
@@ -214,6 +231,7 @@ export default function App() {
         {activeView === 'bookings' && (
           <MyBookingsPage
             bookings={bookings}
+            onSyncBookings={setBookings}
             onCancelBooking={handleCancelBooking}
             onExplore={() => navigateTo('listings')}
           />
@@ -223,6 +241,8 @@ export default function App() {
           <HostDashboard
             customCamps={customCamps}
             bookings={bookings}
+            onSyncCamps={setCustomCamps}
+            onSyncBookings={setBookings}
             onAddCamp={handleAddCamp}
             onDeleteCustomCamp={handleDeleteCustomCamp}
             onSelectCamp={handleSelectCamp}

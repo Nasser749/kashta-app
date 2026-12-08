@@ -7,6 +7,21 @@ export const AMENITY_OPTIONS = [
   { id: 'bathrooms', label: 'دورات مياه', icon: 'bath' },
 ];
 
+export const PRICING_TYPE_OPTIONS = [
+  { id: 'daily', label: 'يومي', unitLabel: 'يومي' },
+  { id: 'weekly', label: 'أسبوعي', unitLabel: 'أسبوعي' },
+  { id: 'monthly', label: 'شهري', unitLabel: 'شهري' },
+  { id: 'custom', label: 'أخرى / باقة مخصصة', unitLabel: 'حسب الباقة' },
+];
+
+export const EXTRA_SERVICE_PRESETS = [
+  'بلايستيشن / سوني',
+  'حطب سمر وتدفئة',
+  'ضيافة قهوة سعودية وتمر',
+  'بروجكتر وشاشة سينما',
+  'تجهيز شواء ومطبخ',
+];
+
 export const REGION_OPTIONS = [
   'الرياض - الثمامة',
   'القصيم - المذنب',
@@ -32,7 +47,14 @@ export const INITIAL_CAMPS = [
     name: 'مخيم رمال الثمامة الملكي',
     region: 'الرياض - الثمامة',
     category: 'عوائل',
-    pricePerNight: 1650,
+    pricePerNight: 0,
+    pricingType: 'daily',
+    customPackageLabel: '',
+    extraServices: [
+      { id: 'ext-1', name: 'بلايستيشن / سوني', price: 0 },
+      { id: 'ext-2', name: 'حطب سمر وتدفئة', price: 0 },
+      { id: 'ext-3', name: 'ضيافة قهوة سعودية وتمر', price: 0 },
+    ],
     capacity: 40,
     rating: 4.9,
     reviewsCount: 128,
@@ -52,7 +74,13 @@ export const INITIAL_CAMPS = [
     name: 'نُزل صخور العلا الصحراوي',
     region: 'العلا',
     category: 'عوائل',
-    pricePerNight: 2400,
+    pricePerNight: 0,
+    pricingType: 'daily',
+    customPackageLabel: '',
+    extraServices: [
+      { id: 'ext-4', name: 'ضيافة قهوة سعودية وتمر', price: 0 },
+      { id: 'ext-5', name: 'جلسة رصد نجوم وتلسكوب', price: 0 },
+    ],
     capacity: 18,
     rating: 5.0,
     reviewsCount: 86,
@@ -72,7 +100,13 @@ export const INITIAL_CAMPS = [
     name: 'مخيم ليالي المذنب البرّي',
     region: 'القصيم - المذنب',
     category: 'عوائل',
-    pricePerNight: 1150,
+    pricePerNight: 0,
+    pricingType: 'weekly',
+    customPackageLabel: '',
+    extraServices: [
+      { id: 'ext-6', name: 'حطب سمر وتدفئة', price: 0 },
+      { id: 'ext-7', name: 'تجهيز شواء ومطبخ', price: 0 },
+    ],
     capacity: 35,
     rating: 4.8,
     reviewsCount: 94,
@@ -92,7 +126,13 @@ export const INITIAL_CAMPS = [
     name: 'مخيم قمم أجا التراثي',
     region: 'حائل',
     category: 'عزاب',
-    pricePerNight: 850,
+    pricePerNight: 0,
+    pricingType: 'daily',
+    customPackageLabel: '',
+    extraServices: [
+      { id: 'ext-8', name: 'بلايستيشن / سوني', price: 0 },
+      { id: 'ext-9', name: 'بروجكتر وشاشة سينما', price: 0 },
+    ],
     capacity: 25,
     rating: 4.7,
     reviewsCount: 63,
@@ -112,7 +152,12 @@ export const INITIAL_CAMPS = [
     name: 'مخيم كثبان نصف القمر',
     region: 'الشرقية - نصف القمر',
     category: 'عوائل',
-    pricePerNight: 1450,
+    pricePerNight: 0,
+    pricingType: 'daily',
+    customPackageLabel: '',
+    extraServices: [
+      { id: 'ext-10', name: 'تجهيز شواء ومطبخ', price: 0 },
+    ],
     capacity: 30,
     rating: 4.9,
     reviewsCount: 77,
@@ -132,7 +177,13 @@ export const INITIAL_CAMPS = [
     name: 'مخيم الواحة للشباب',
     region: 'الرياض - الثمامة',
     category: 'عزاب',
-    pricePerNight: 750,
+    pricePerNight: 0,
+    pricingType: 'custom',
+    customPackageLabel: 'باقة سمر وسوني',
+    extraServices: [
+      { id: 'ext-11', name: 'بلايستيشن / سوني', price: 0 },
+      { id: 'ext-12', name: 'حطب سمر وتدفئة', price: 0 },
+    ],
     capacity: 22,
     rating: 4.6,
     reviewsCount: 51,

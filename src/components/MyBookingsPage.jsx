@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CalendarCheck,
   MapPin,
@@ -7,11 +7,46 @@ import {
   Trash2,
   Compass,
   CreditCard,
+  Loader2,
 } from 'lucide-react';
-import { formatSAR } from '../utils/storage';
+import {
+  cancelBookingInSupabase,
+  fetchBookingsFromSupabase,
+  formatSAR,
+} from '../utils/storage';
 import { getSafeCampImage } from '../utils/security';
 
-export default function MyBookingsPage({ bookings, onCancelBooking, onExplore }) {
+export default function MyBookingsPage({
+  bookings,
+  onSyncBookings,
+  onCancelBooking,
+  onExplore,
+}) {
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [cancellingId, setCancellingId] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    setIsSyncing(true);
+    fetchBookingsFromSupabase()
+      .then((remoteBookings) => {
+        if (!active) return;
+        onSyncBookings?.(remoteBookings);
+      })
+      .finally(() => {
+        if (active) setIsSyncing(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [onSyncBookings]);
+
+  const handleCancel = async (bookingId) => {
+    setCancellingId(bookingId);
+    await cancelBookingInSupabase(bookingId);
+    onCancelBooking(bookingId);
+    setCancellingId(null);
+  };
   return (
     <div className="animate-fade-in mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
@@ -20,7 +55,15 @@ export default function MyBookingsPage({ bookings, onCancelBooking, onExplore })
             <CalendarCheck className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-2xl font-black text-[#181D24]">حجوزاتي</h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-black text-[#181D24]">حجوزاتي</h1>
+              {isSyncing && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#F3EADC] px-2.5 py-0.5 text-[11px] font-bold text-[#A97828]">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <span>مزامنة</span>
+                </span>
+              )}
+            </div>
             <p className="text-sm text-[#64707D]">
               إدارة حجوزات المخيمات البرية المحفوظة وإيصالات الدفع
             </p>
@@ -113,20 +156,28 @@ export default function MyBookingsPage({ bookings, onCancelBooking, onExplore })
                     <div className="text-right sm:text-left">
                       <p className="text-xs font-semibold text-[#64707D]">
                         من <span dir="ltr">{booking.checkIn}</span> إلى{' '}
-                        <span dir="ltr">{booking.checkOut}</span> ({booking.nights} ليالٍ)
+                        <span dir="ltr">{booking.checkOut}</span> ({booking.nights} ليالٍ •{' '}
+                        {booking.pricing?.unitLabel || 'يومي'})
                       </p>
                       <p className="mt-1 text-xl font-black text-[#A97828]">
-                        {formatSAR(booking.pricing?.total)}
+                        {booking.pricing?.isFlexiblePrice
+                          ? 'حسب الاتفاق'
+                          : formatSAR(booking.pricing?.total)}
                       </p>
                     </div>
 
                     {!isCancelled && (
                       <button
                         type="button"
-                        onClick={() => onCancelBooking(booking.id)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+                        disabled={cancellingId === booking.id}
+                        onClick={() => handleCancel(booking.id)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        {cancellingId === booking.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
                         <span>إلغاء الحجز</span>
                       </button>
                     )}
