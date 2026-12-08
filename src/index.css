@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --sand-50: #faf6f0;
+    --sand-100: #f3eadc;
+    --sand-200: #e6d5bc;
+    --gold-500: #c8963e;
+    --gold-600: #a97828;
+    --slate-800: #252c35;
+    --slate-900: #181d24;
+  }
+
+  html {
+    font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #faf6f0;
+    color: #181d24;
+  }
+}
+
+/* Custom subtle desert scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f3eadc;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c8963e;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a97828;
+}
+
+@keyframes fadeInSlide {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeInSlide 0.35s ease-out forwards;
+}
