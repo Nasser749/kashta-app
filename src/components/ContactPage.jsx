@@ -7,16 +7,32 @@ import {
   MessageCircle,
   Send,
   CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
+import { isValidSaudiPhone, sanitizePlainText } from '../utils/security';
 
 export default function ContactPage({ onBack }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    setErrorMsg('');
+
+    const cleanName = sanitizePlainText(name, 100);
+    const cleanMsg = sanitizePlainText(message, 1000);
+    if (!cleanName || !cleanMsg) {
+      setErrorMsg('يرجى تعبئة الاسم ونص الرسالة بشكل صحيح.');
+      return;
+    }
+    if (!isValidSaudiPhone(phone)) {
+      setErrorMsg('يرجى إدخال رقم جوال سعودي صحيح يبدأ بـ 05 ويتكون من 10 أرقام.');
+      return;
+    }
+
     setSubmitted(true);
     setName('');
     setPhone('');
@@ -113,12 +129,20 @@ export default function ContactPage({ onBack }) {
               </div>
             )}
 
+            {errorMsg && (
+              <div className="mt-5 flex items-start gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-bold text-rose-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               <div>
                 <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">الاسم *</label>
                 <input
                   type="text"
                   required
+                  maxLength={100}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="الاسم الكامل"
@@ -131,6 +155,7 @@ export default function ContactPage({ onBack }) {
                 <input
                   type="tel"
                   required
+                  maxLength={15}
                   dir="ltr"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
@@ -144,6 +169,7 @@ export default function ContactPage({ onBack }) {
                 <textarea
                   rows="4"
                   required
+                  maxLength={1000}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   placeholder="اكتب استفسارك أو تفاصيل طلبك هنا..."

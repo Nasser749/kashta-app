@@ -2,8 +2,12 @@ import React from 'react';
 import { MapPin, Users, Star, ArrowLeft, Navigation } from 'lucide-react';
 import AmenityBadge from './AmenityBadge';
 import { formatSAR } from '../utils/storage';
+import { getSafeCampImage, getSafeGoogleMapsUrl } from '../utils/security';
 
 export default function CampCard({ camp, onSelect }) {
+  const safeMapUrl = getSafeGoogleMapsUrl(camp.googleMapsUrl, camp.region);
+  const safeImage = getSafeCampImage(camp.image);
+
   return (
     <article
       onClick={() => onSelect(camp)}
@@ -12,7 +16,7 @@ export default function CampCard({ camp, onSelect }) {
       {/* Image */}
       <div className="relative h-56 w-full overflow-hidden bg-[#252C35]">
         <img
-          src={camp.image}
+          src={safeImage}
           alt={camp.name}
           loading="lazy"
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
@@ -46,7 +50,7 @@ export default function CampCard({ camp, onSelect }) {
 
         {/* Location bottom-right (clickable Google Maps link) */}
         <a
-          href={camp.googleMapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(camp.region)}`}
+          href={safeMapUrl}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
@@ -72,7 +76,7 @@ export default function CampCard({ camp, onSelect }) {
             <span>السعة: حتى {camp.capacity} ضيف</span>
           </span>
           <a
-            href={camp.googleMapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(camp.region)}`}
+            href={safeMapUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}

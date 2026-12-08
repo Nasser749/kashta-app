@@ -12,8 +12,14 @@ import {
   Check,
   Loader2,
   Smartphone,
+  AlertCircle,
 } from 'lucide-react';
 import { formatSAR } from '../utils/storage';
+import {
+  getSafeCampImage,
+  isValidSaudiPhone,
+  sanitizePlainText,
+} from '../utils/security';
 
 const PAYMENT_METHODS = [
   {
@@ -62,11 +68,12 @@ export default function CheckoutPage({
   const [notes, setNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('mada');
 
-  // Card fields
-  const [cardNumber, setCardNumber] = useState('4847 8300 1234 5678');
-  const [cardExpiry, setCardExpiry] = useState('08/29');
-  const [cardCvv, setCardCvv] = useState('345');
+  // Simulated in-memory card fields (never persisted to localStorage or booking objects)
+  const [cardNumber, setCardNumber] = useState('');
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
   const [cardHolder, setCardHolder] = useState('');
+  const [formError, setFormError] = useState('');
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [confirmedReceipt, setConfirmedReceipt] = useState(null);
@@ -76,6 +83,34 @@ export default function CheckoutPage({
 
   const handlePaySubmit = (e) => {
     e.preventDefault();
+    setFormError('');
+
+    if (!isValidSaudiPhone(phone)) {
+      setFormError('يرجى إدخال رقم جوال سعودي صحيح يبدأ بـ 05 ويتكون من 10 أرقام.');
+      return;
+    }
+
+    if (paymentMethod !== 'apple_pay') {
+      const rawDigits = cardNumber.replace(/\D/g, '');
+      if (rawDigits.length < 16) {
+        setFormError('يرجى إدخال رقم بطاقة مكون من 16 رقماً لإتمام محاكاة الدفع.');
+        return;
+      }
+      if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardExpiry)) {
+        setFormError('يرجى إدخال تاريخ انتهاء البطاقة بصيغة MM/YY صحيحة.');
+        return;
+      }
+      if (cardCvv.length < 3) {
+        setFormError('يرجى إدخال رمز الأمان (CVV) المكون من 3 أو 4 أرقام.');
+        return;
+      }
+    }
+
+    // Immediately wipe simulated card inputs from memory before persisting booking
+    setCardNumber('');
+    setCardExpiry('');
+    setCardCvv('');
+    setCardHolder('');
     setIsProcessing(true);
 
     setTimeout(() => {
@@ -86,19 +121,19 @@ export default function CheckoutPage({
       const newBooking = {
         id: refCode,
         campId: camp.id,
-        campName: camp.name,
-        campImage: camp.image,
-        region: camp.region,
+        campName: sanitizePlainText(camp.name, 100),
+        campImage: getSafeCampImage(camp.image),
+        region: sanitizePlainText(camp.region, 80),
         category: camp.category,
         checkIn,
         checkOut,
         nights: pricing.nightsCount,
         guests,
         pricing,
-        guestName: guestName.trim(),
-        phone: phone.trim(),
-        email: email.trim(),
-        notes: notes.trim(),
+        guestName: sanitizePlainText(guestName, 100),
+        phone: sanitizePlainText(phone, 20),
+        email: sanitizePlainText(email, 120),
+        notes: sanitizePlainText(notes, 400),
         paymentMethod: methodLabel,
         status: 'مؤكد',
         createdAt: new Date().toISOString(),
@@ -151,7 +186,7 @@ export default function CheckoutPage({
           <div className="space-y-5 p-6">
             <div className="flex items-center gap-4 rounded-2xl border border-[#E6D5BC] bg-[#FAF6F0] p-4">
               <img
-                src={confirmedReceipt.campImage}
+                src={getSafeCampImage(confirmedReceipt.campImage)}
                 alt={confirmedReceipt.campName}
                 className="h-20 w-24 rounded-xl object-cover"
               />
@@ -263,6 +298,7 @@ export default function CheckoutPage({
                 <input
                   type="text"
                   required
+                  maxLength={100}
                   value={guestName}
                   onChange={(e) => setGuestName(e.target.value)}
                   placeholder="مثال: عبدالله بن محمد العتيبي"
@@ -276,6 +312,7 @@ export default function CheckoutPage({
                 <input
                   type="tel"
                   required
+                  maxLength={15}
                   dir="ltr"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
@@ -290,6 +327,7 @@ export default function CheckoutPage({
                 <input
                   type="email"
                   required
+                  maxLength={120}
                   dir="ltr"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -303,6 +341,7 @@ export default function CheckoutPage({
                 </label>
                 <textarea
                   rows="2"
+                  maxLength={400}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="مثال: موعد الوصول المتوقع، طلب تجهيز حطب إضافي..."
@@ -383,6 +422,8 @@ export default function CheckoutPage({
                   <input
                     type="text"
                     required
+                    inputMode="numeric"
+                    autoComplete="off"
                     dir="ltr"
                     value={cardNumber}
                     onChange={(e) => setCardNumber(formatCardInput(e.target.value))}
@@ -398,6 +439,8 @@ export default function CheckoutPage({
                     <input
                       type="text"
                       required
+                      inputMode="numeric"
+                      autoComplete="off"
                       dir="ltr"
                       value={cardExpiry}
                       onChange={(e) => setCardExpiry(formatExpiryInput(e.target.value))}
@@ -412,6 +455,8 @@ export default function CheckoutPage({
                     <input
                       type="password"
                       required
+                      inputMode="numeric"
+                      autoComplete="off"
                       maxLength={4}
                       dir="ltr"
                       value={cardCvv}
@@ -428,12 +473,24 @@ export default function CheckoutPage({
                   <input
                     type="text"
                     required
+                    maxLength={80}
+                    autoComplete="off"
                     value={cardHolder}
                     onChange={(e) => setCardHolder(e.target.value)}
                     placeholder="ABDULLAH ALOTAIBI"
                     className="w-full rounded-xl border border-[#E6D5BC] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#181D24] focus:border-[#C8963E] focus:outline-none"
                   />
                 </div>
+                <p className="text-[11px] font-medium text-[#64707D]">
+                  محاكاة دفع آمنة: لا يتم حفظ أو تخزين أي بيانات بطاقة مصرفية في المتصفح.
+                </p>
+              </div>
+            )}
+
+            {formError && (
+              <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{formError}</span>
               </div>
             )}
 
@@ -461,7 +518,7 @@ export default function CheckoutPage({
 
             <div className="flex gap-3.5 border-b border-[#F3EADC] pb-4">
               <img
-                src={camp.image}
+                src={getSafeCampImage(camp.image)}
                 alt={camp.name}
                 className="h-20 w-24 shrink-0 rounded-2xl object-cover"
               />

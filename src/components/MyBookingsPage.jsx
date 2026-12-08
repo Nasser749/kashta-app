@@ -9,6 +9,7 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { formatSAR } from '../utils/storage';
+import { getSafeCampImage } from '../utils/security';
 
 export default function MyBookingsPage({ bookings, onCancelBooking, onExplore }) {
   return (
@@ -67,7 +68,7 @@ export default function MyBookingsPage({ bookings, onCancelBooking, onExplore })
                 <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-start gap-4">
                     <img
-                      src={booking.campImage}
+                      src={getSafeCampImage(booking.campImage)}
                       alt={booking.campName}
                       className="h-24 w-28 shrink-0 rounded-2xl object-cover"
                     />

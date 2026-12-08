@@ -68,6 +68,9 @@ export default function App() {
   );
 
   const navigateTo = (view) => {
+    if (view !== 'checkout') {
+      setDraftBooking(null);
+    }
     setActiveView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -114,6 +117,12 @@ export default function App() {
       saveCustomCamps(updated);
       return updated;
     });
+    if (selectedCampId === campId) {
+      setSelectedCampId(null);
+    }
+    if (draftBooking?.camp?.id === campId) {
+      setDraftBooking(null);
+    }
   };
 
   return (

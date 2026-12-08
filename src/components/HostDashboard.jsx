@@ -8,6 +8,7 @@ import {
   Trash2,
   Banknote,
   CalendarCheck,
+  AlertCircle,
 } from 'lucide-react';
 import {
   AMENITY_OPTIONS,
@@ -17,6 +18,11 @@ import {
 } from '../data/camps';
 import { AmenityIcon } from './AmenityBadge';
 import { formatSAR } from '../utils/storage';
+import {
+  getSafeCampImage,
+  sanitizePlainText,
+  validateGoogleMapsInput,
+} from '../utils/security';
 
 export default function HostDashboard({
   customCamps,
@@ -41,8 +47,13 @@ export default function HostDashboard({
   ]);
   const [selectedImage, setSelectedImage] = useState(IMAGE_PRESETS[0].url);
   const [successMsg, setSuccessMsg] = useState('');
+  const [mapError, setMapError] = useState('');
 
-  const activeBookings = bookings.filter((b) => b.status !== 'ملغي');
+  // Strictly isolate Host metrics to camps published by this Host (never mix Renter bookings on platform camps)
+  const hostCampIds = new Set(customCamps.map((c) => c.id));
+  const activeBookings = bookings.filter(
+    (b) => hostCampIds.has(b.campId) && b.status !== 'ملغي'
+  );
   const totalRevenue = activeBookings.reduce((sum, b) => sum + (b.pricing?.total || 0), 0);
 
   const toggleAmenity = (label) => {
@@ -53,32 +64,37 @@ export default function HostDashboard({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const rawMapInput = googleMapsUrl.trim();
-    const resolvedMapUrl = rawMapInput
-      ? rawMapInput.startsWith('http://') || rawMapInput.startsWith('https://')
-        ? rawMapInput
-        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(rawMapInput)}`
-      : 'https://www.google.com/maps/search/?api=1&query=25.2410,46.6520';
+    setMapError('');
+
+    const mapCheck = validateGoogleMapsInput(googleMapsUrl);
+    if (!mapCheck.valid) {
+      setMapError(mapCheck.error);
+      return;
+    }
+
+    const cleanName = sanitizePlainText(name, 100);
+    const cleanHost = sanitizePlainText(hostName, 80);
+    const cleanDesc = sanitizePlainText(description, 800);
 
     const newCamp = {
       id: `custom-camp-${Date.now()}`,
-      name: name.trim(),
-      region,
-      category,
-      pricePerNight: Math.max(100, Number(pricePerNight) || 1000),
-      capacity: Math.max(2, Number(capacity) || 20),
+      name: cleanName || 'مخيم بري',
+      region: REGION_OPTIONS.includes(region) ? region : REGION_OPTIONS[0],
+      category: CATEGORY_OPTIONS.includes(category) ? category : CATEGORY_OPTIONS[0],
+      pricePerNight: Math.min(50000, Math.max(200, Number(pricePerNight) || 1000)),
+      capacity: Math.min(200, Math.max(2, Math.floor(Number(capacity) || 20))),
       rating: 5.0,
       reviewsCount: 1,
-      image: selectedImage || IMAGE_PRESETS[0].url,
-      hostName: hostName.trim() || 'مؤجر معتمد',
-      coordinates: rawMapInput && !rawMapInput.startsWith('http') ? rawMapInput : '25.2410° N, 46.6520° E',
-      googleMapsUrl: resolvedMapUrl,
+      image: getSafeCampImage(selectedImage),
+      hostName: cleanHost || 'مؤجر معتمد',
+      coordinates: mapCheck.coordinates || '25.2410° N, 46.6520° E',
+      googleMapsUrl: mapCheck.url,
       distanceFromCity: 'وصول ميسر من الطريق الرئيسي',
       roadAccess: 'طريق ممهد مناسب لجميع السيارات',
       amenities: selectedAmenities.length ? selectedAmenities : ['بيت شعر', 'جلسة نار'],
       bookedDates: [],
       description:
-        description.trim() ||
+        cleanDesc ||
         'مخيم بري مجهز بالكامل بأحدث وسائل الراحة والضيافة العربية الأصيلة.',
       isCustomHost: true,
     };
@@ -120,14 +136,14 @@ export default function HostDashboard({
         </div>
         <div className="rounded-2xl border border-[#E6D5BC] bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#64707D]">إجمالي الحجوزات النشطة</span>
+            <span className="text-xs font-bold text-[#64707D]">حجوزات مخيماتك النشطة</span>
             <CalendarCheck className="h-5 w-5 text-[#A97828]" />
           </div>
           <p className="mt-2 text-2xl font-black text-[#181D24]">{activeBookings.length}</p>
         </div>
         <div className="rounded-2xl border border-[#E6D5BC] bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#64707D]">إجمالي قيمة الحجوزات</span>
+            <span className="text-xs font-bold text-[#64707D]">إيرادات مخيماتك</span>
             <Banknote className="h-5 w-5 text-emerald-600" />
           </div>
           <p className="mt-2 text-2xl font-black text-[#A97828]">{formatSAR(totalRevenue)}</p>
@@ -158,6 +174,7 @@ export default function HostDashboard({
               <input
                 type="text"
                 required
+                maxLength={100}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="مثال: مخيم السحاب الملكي"
@@ -239,6 +256,7 @@ export default function HostDashboard({
               <input
                 type="text"
                 required
+                maxLength={80}
                 value={hostName}
                 onChange={(e) => setHostName(e.target.value)}
                 placeholder="مثال: أبو تركي الحربي"
@@ -253,15 +271,30 @@ export default function HostDashboard({
               <input
                 type="text"
                 required
+                maxLength={500}
                 dir="ltr"
                 value={googleMapsUrl}
-                onChange={(e) => setGoogleMapsUrl(e.target.value)}
+                onChange={(e) => {
+                  setGoogleMapsUrl(e.target.value);
+                  if (mapError) setMapError('');
+                }}
                 placeholder="https://maps.app.goo.gl/... أو 25.2145, 46.6782"
-                className="w-full rounded-xl border border-[#E6D5BC] bg-[#FAF6F0]/60 px-3.5 py-2.5 text-left text-sm text-[#181D24] focus:border-[#C8963E] focus:bg-white focus:outline-none"
+                className={`w-full rounded-xl border bg-[#FAF6F0]/60 px-3.5 py-2.5 text-left text-sm text-[#181D24] focus:bg-white focus:outline-none ${
+                  mapError
+                    ? 'border-rose-400 focus:border-rose-500'
+                    : 'border-[#E6D5BC] focus:border-[#C8963E]'
+                }`}
               />
-              <p className="mt-1 text-[11px] text-[#64707D]">
-                الصق رابط المشاركة المختصر من تطبيق Google Maps أو إحداثيات الموقع مباشرة.
-              </p>
+              {mapError ? (
+                <p className="mt-1.5 flex items-center gap-1.5 text-xs font-bold text-rose-600">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span>{mapError}</span>
+                </p>
+              ) : (
+                <p className="mt-1 text-[11px] text-[#64707D]">
+                  يُقبل فقط رابط آمن (https://) من خرائط جوجل (google.com/maps أو maps.app.goo.gl) أو إحداثيات صحيحة.
+                </p>
+              )}
             </div>
 
             <div className="sm:col-span-2">
@@ -323,6 +356,7 @@ export default function HostDashboard({
               <textarea
                 rows="3"
                 required
+                maxLength={800}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="اكتب وصفاً تفصيلياً يوضح أجواء المخيم، التجهيزات، والخدمات..."
@@ -362,7 +396,7 @@ export default function HostDashboard({
                       className="flex cursor-pointer items-center gap-3"
                     >
                       <img
-                        src={camp.image}
+                        src={getSafeCampImage(camp.image)}
                         alt={camp.name}
                         className="h-16 w-20 rounded-xl object-cover"
                       />

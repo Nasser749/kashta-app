@@ -17,10 +17,13 @@ import {
 import AmenityBadge from './AmenityBadge';
 import AvailabilityCalendar from './AvailabilityCalendar';
 import { formatSAR, getCampOccupiedDates, getDatesBetween } from '../utils/storage';
+import { getSafeCampImage, getSafeGoogleMapsUrl } from '../utils/security';
 
 const TODAY_STR = '2026-12-07';
 
 export default function CampDetails({ camp, bookings, onBack, onProceedCheckout }) {
+  const safeMapUrl = getSafeGoogleMapsUrl(camp.googleMapsUrl, camp.region);
+  const safeImage = getSafeCampImage(camp.image);
   const occupiedDates = useMemo(() => getCampOccupiedDates(camp, bookings), [camp, bookings]);
 
   const [checkIn, setCheckIn] = useState('');
@@ -107,7 +110,7 @@ export default function CampDetails({ camp, bookings, onBack, onProceedCheckout 
           <div className="overflow-hidden rounded-3xl border border-[#E6D5BC] bg-white shadow-sm">
             <div className="relative h-72 w-full sm:h-96">
               <img
-                src={camp.image}
+                src={safeImage}
                 alt={camp.name}
                 className="h-full w-full object-cover"
               />
@@ -198,7 +201,7 @@ export default function CampDetails({ camp, bookings, onBack, onProceedCheckout 
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <a
-                  href={camp.googleMapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(camp.region)}`}
+                  href={safeMapUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#181D24] px-3.5 py-1.5 text-xs font-extrabold text-[#E6B865] transition hover:bg-[#252C35]"
@@ -259,7 +262,7 @@ export default function CampDetails({ camp, bookings, onBack, onProceedCheckout 
 
               {/* Clickable Map Pin -> Google Maps */}
               <a
-                href={camp.googleMapsUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(camp.region)}`}
+                href={safeMapUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 title="اضغط لفتح الموقع في خرائط جوجل"
