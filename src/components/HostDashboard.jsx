@@ -12,12 +12,15 @@ import {
   Loader2,
   Sparkles,
   X,
+  Pencil,
 } from 'lucide-react';
 import {
   AMENITY_OPTIONS,
   CATEGORY_OPTIONS,
+  DEFAULT_IMAGE_BY_TYPE,
   EXTRA_SERVICE_PRESETS,
   IMAGE_PRESETS,
+  PLACE_TYPE_OPTIONS,
   PRICING_TYPE_OPTIONS,
   REGION_OPTIONS,
 } from '../data/camps';
@@ -29,6 +32,7 @@ import {
   formatCampPriceDisplay,
   formatSAR,
   insertCampToSupabase,
+  updateCampInSupabase,
 } from '../utils/storage';
 import {
   getSafeCampImage,
@@ -42,9 +46,12 @@ export default function HostDashboard({
   onSyncCamps,
   onSyncBookings,
   onAddCamp,
+  onUpdateCamp,
   onDeleteCustomCamp,
   onSelectCamp,
 }) {
+  const [editingCamp, setEditingCamp] = useState(null);
+  const [placeType, setPlaceType] = useState('مخيم');
   const [name, setName] = useState('');
   const [region, setRegion] = useState(REGION_OPTIONS[0]);
   const [category, setCategory] = useState(CATEGORY_OPTIONS[0]);
@@ -65,7 +72,7 @@ export default function HostDashboard({
   const [extraNameInput, setExtraNameInput] = useState('');
   const [extraPriceInput, setExtraPriceInput] = useState('');
 
-  const [selectedImage, setSelectedImage] = useState(IMAGE_PRESETS[0].url);
+  const [selectedImage, setSelectedImage] = useState(DEFAULT_IMAGE_BY_TYPE['مخيم']);
   const [successMsg, setSuccessMsg] = useState('');
   const [mapError, setMapError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -137,6 +144,48 @@ export default function HostDashboard({
     setExtraServices((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const resetFormFields = () => {
+    setEditingCamp(null);
+    setPlaceType('مخيم');
+    setName('');
+    setRegion(REGION_OPTIONS[0]);
+    setCategory(CATEGORY_OPTIONS[0]);
+    setPricingType('daily');
+    setCustomPackageLabel('');
+    setPriceInput('');
+    setCapacity('25');
+    setHostName('');
+    setGoogleMapsUrl('');
+    setDescription('');
+    setSelectedAmenities(['بيت شعر', 'جلسة نار', 'إنارة', 'دورات مياه']);
+    setExtraServices([]);
+    setExtraNameInput('');
+    setExtraPriceInput('');
+    setSelectedImage(DEFAULT_IMAGE_BY_TYPE['مخيم']);
+    setMapError('');
+  };
+
+  const handleStartEdit = (camp) => {
+    setEditingCamp(camp);
+    setPlaceType(PLACE_TYPE_OPTIONS.includes(camp.placeType) ? camp.placeType : 'مخيم');
+    setName(camp.name || '');
+    setRegion(REGION_OPTIONS.includes(camp.region) ? camp.region : REGION_OPTIONS[0]);
+    setCategory(CATEGORY_OPTIONS.includes(camp.category) ? camp.category : CATEGORY_OPTIONS[0]);
+    setPricingType(camp.pricingType || 'daily');
+    setCustomPackageLabel(camp.customPackageLabel || '');
+    setPriceInput(camp.pricePerNight > 0 ? String(camp.pricePerNight) : '');
+    setCapacity(String(camp.capacity || 25));
+    setHostName(camp.hostName || '');
+    setGoogleMapsUrl(camp.googleMapsUrl || '');
+    setDescription(camp.description || '');
+    setSelectedAmenities(Array.isArray(camp.amenities) ? camp.amenities : []);
+    setExtraServices(Array.isArray(camp.extraServices) ? camp.extraServices : []);
+    setSelectedImage(getSafeCampImage(camp.image, camp.placeType));
+    setMapError('');
+    setSuccessMsg('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
@@ -173,7 +222,9 @@ export default function HostDashboard({
     }
 
     const draftCamp = {
-      id: `custom-camp-${Date.now()}`,
+      id: editingCamp ? editingCamp.id : `custom-camp-${Date.now()}`,
+      dbId: editingCamp?.dbId || editingCamp?.id,
+      placeType: PLACE_TYPE_OPTIONS.includes(placeType) ? placeType : 'مخيم',
       name: cleanName,
       region: REGION_OPTIONS.includes(region) ? region : REGION_OPTIONS[0],
       category: CATEGORY_OPTIONS.includes(category) ? category : CATEGORY_OPTIONS[0],
@@ -183,40 +234,40 @@ export default function HostDashboard({
       pricePerNight: Math.min(100000, numericPrice),
       extraServices: finalExtras,
       capacity: Math.min(200, Math.max(2, Math.floor(Number(capacity) || 20))),
-      rating: 5.0,
-      reviewsCount: 1,
-      image: getSafeCampImage(selectedImage),
+      rating: editingCamp?.rating || 5.0,
+      reviewsCount: editingCamp?.reviewsCount || 1,
+      image: getSafeCampImage(selectedImage, placeType),
       hostName: cleanHost,
-      coordinates: mapCheck.coordinates || '25.2410° N, 46.6520° E',
+      coordinates: mapCheck.coordinates || editingCamp?.coordinates || '25.2410° N, 46.6520° E',
       googleMapsUrl: mapCheck.url,
-      distanceFromCity: 'وصول ميسر من الطريق الرئيسي',
-      roadAccess: 'طريق ممهد مناسب لجميع السيارات',
+      distanceFromCity: editingCamp?.distanceFromCity || 'وصول ميسر من الطريق الرئيسي',
+      roadAccess: editingCamp?.roadAccess || 'طريق ممهد مناسب لجميع السيارات',
       amenities: selectedAmenities.length ? selectedAmenities : ['بيت شعر', 'جلسة نار'],
-      bookedDates: [],
+      bookedDates: editingCamp?.bookedDates || [],
       description: cleanDesc,
       isCustomHost: true,
     };
 
     setIsSubmitting(true);
     try {
-      const { camp: savedCamp, validationError } = await insertCampToSupabase(draftCamp);
+      const result = editingCamp
+        ? await updateCampInSupabase(draftCamp)
+        : await insertCampToSupabase(draftCamp);
+      const { camp: savedCamp, validationError } = result;
       if (!savedCamp || validationError) {
-        setMapError(validationError || 'تعذر حفظ المخيم، يرجى التحقق من رابط الموقع.');
+        setMapError(validationError || 'تعذر حفظ المكان، يرجى التحقق من رابط الموقع.');
         setIsSubmitting(false);
         return;
       }
 
-      onAddCamp(savedCamp);
-      setSuccessMsg(`تم نشر المخيم بنجاح (${savedCamp.name})`);
-      setName('');
-      setHostName('');
-      setGoogleMapsUrl('');
-      setDescription('');
-      setPriceInput('');
-      setCustomPackageLabel('');
-      setExtraServices([]);
-      setExtraNameInput('');
-      setExtraPriceInput('');
+      if (editingCamp) {
+        onUpdateCamp?.(savedCamp);
+        setSuccessMsg(`تم تحديث بيانات المكان بنجاح (${savedCamp.name})`);
+      } else {
+        onAddCamp(savedCamp);
+        setSuccessMsg(`تم نشر المكان بنجاح (${savedCamp.name})`);
+      }
+      resetFormFields();
 
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       toastTimerRef.current = setTimeout(() => setSuccessMsg(''), 5500);
@@ -307,21 +358,67 @@ export default function HostDashboard({
           onSubmit={handleSubmit}
           className="space-y-5 rounded-3xl border border-[#E6D5BC] bg-white p-6 shadow-sm lg:col-span-7"
         >
-          <div className="flex items-center gap-2 border-b border-[#F3EADC] pb-4">
-            <PlusCircle className="h-5 w-5 text-[#A97828]" />
-            <h2 className="text-lg font-extrabold text-[#181D24]">إضافة مخيم جديد</h2>
+          <div className="flex items-center justify-between gap-2 border-b border-[#F3EADC] pb-4">
+            <div className="flex items-center gap-2">
+              {editingCamp ? (
+                <Pencil className="h-5 w-5 text-[#A97828]" />
+              ) : (
+                <PlusCircle className="h-5 w-5 text-[#A97828]" />
+              )}
+              <h2 className="text-lg font-extrabold text-[#181D24]">
+                {editingCamp ? 'تعديل بيانات المكان' : 'إضافة مكان جديد'}
+              </h2>
+            </div>
+            {editingCamp && (
+              <button
+                type="button"
+                onClick={resetFormFields}
+                className="rounded-xl border border-[#E6D5BC] bg-[#FAF6F0] px-3 py-1.5 text-xs font-bold text-[#4A5562] transition hover:bg-[#F3EADC]"
+              >
+                إلغاء التعديل
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {/* نوع المكان */}
             <div className="sm:col-span-2">
-              <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">اسم المخيم *</label>
+              <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">نوع المكان *</label>
+              <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E6D5BC] bg-[#FAF6F0]/60 p-1.5">
+                {PLACE_TYPE_OPTIONS.map((typeOption) => (
+                  <button
+                    key={typeOption}
+                    type="button"
+                    onClick={() => {
+                      setPlaceType(typeOption);
+                      const isPreset = IMAGE_PRESETS.some((p) => p.url === selectedImage);
+                      if (isPreset) {
+                        setSelectedImage(
+                          DEFAULT_IMAGE_BY_TYPE[typeOption] || DEFAULT_IMAGE_BY_TYPE['مخيم']
+                        );
+                      }
+                    }}
+                    className={`rounded-lg py-2 text-xs font-extrabold transition ${
+                      placeType === typeOption
+                        ? 'bg-[#181D24] text-[#E6B865] shadow-sm'
+                        : 'text-[#4A5562] hover:bg-[#F3EADC]'
+                    }`}
+                  >
+                    {typeOption}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="mb-1.5 block text-xs font-bold text-[#4A5562]">اسم المكان *</label>
               <input
                 type="text"
                 required
                 maxLength={100}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="مثال: مخيم السحاب الملكي"
+                placeholder="مثال: شاليه اللؤلؤة / استراحة النخيل / مخيم السحاب"
                 className="w-full rounded-xl border border-[#E6D5BC] bg-[#FAF6F0]/60 px-3.5 py-2.5 text-sm text-[#181D24] focus:border-[#C8963E] focus:bg-white focus:outline-none"
               />
             </div>
@@ -644,10 +741,10 @@ export default function HostDashboard({
             {isSubmitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>جاري حفظ ونشر المخيم...</span>
+                <span>{editingCamp ? 'جاري حفظ التعديلات...' : 'جاري حفظ ونشر المكان...'}</span>
               </>
             ) : (
-              <span>نشر المخيم في المنصة</span>
+              <span>{editingCamp ? 'حفظ التعديلات' : 'نشر المكان في المنصة'}</span>
             )}
           </button>
         </form>
@@ -677,14 +774,19 @@ export default function HostDashboard({
                         className="flex cursor-pointer items-center gap-3"
                       >
                         <img
-                          src={getSafeCampImage(camp.image)}
+                          src={getSafeCampImage(camp.image, camp.placeType)}
                           alt={camp.name}
                           className="h-16 w-20 rounded-xl object-cover"
                         />
                         <div>
-                          <h3 className="text-sm font-extrabold text-[#181D24] hover:text-[#A97828]">
-                            {camp.name}
-                          </h3>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-md bg-[#181D24] px-2 py-0.5 text-[10px] font-extrabold text-[#E6B865]">
+                              {camp.placeType || 'مخيم'}
+                            </span>
+                            <h3 className="text-sm font-extrabold text-[#181D24] hover:text-[#A97828]">
+                              {camp.name}
+                            </h3>
+                          </div>
                           <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-[#64707D]">
                             <MapPin className="h-3 w-3 text-[#A97828]" />
                             <span>{camp.region}</span>
@@ -703,19 +805,29 @@ export default function HostDashboard({
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={deletingId === camp.id}
-                        onClick={() => handleDeleteCamp(camp.id)}
-                        title="حذف المخيم"
-                        className="rounded-lg p-2 text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
-                      >
-                        {deletingId === camp.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-4 w-4" />
-                        )}
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEdit(camp)}
+                          title="تعديل المكان"
+                          className="rounded-lg p-2 text-[#A97828] transition hover:bg-[#F3EADC]"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingId === camp.id}
+                          onClick={() => handleDeleteCamp(camp.id)}
+                          title="حذف المكان"
+                          className="rounded-lg p-2 text-rose-600 transition hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          {deletingId === camp.id ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
                     </div>
                   );
                 })}

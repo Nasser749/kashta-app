@@ -129,8 +129,9 @@ export default function CheckoutPage({
     const draftRecord = {
       id: refCode,
       campId: camp.id,
+      placeType: camp.placeType || 'مخيم',
       campName: sanitizePlainText(camp.name, 100),
-      campImage: getSafeCampImage(camp.image),
+      campImage: getSafeCampImage(camp.image, camp.placeType),
       region: sanitizePlainText(camp.region, 80),
       category: camp.category,
       checkIn,
@@ -180,7 +181,7 @@ export default function CheckoutPage({
             </div>
             <h1 className="text-2xl font-black text-white">تم تأكيد حجزك بنجاح!</h1>
             <p className="mt-1 text-sm text-[#C7B8A1]">
-              شكراً لاختيارك منصة كشتة — نتمنى لك إقامة برية سعيدة
+              شكراً لاختيارك منصة هنا — نتمنى لك إقامة برية سعيدة
             </p>
 
             <div className="mt-5 inline-flex items-center gap-2 rounded-xl border border-[#C8963E]/40 bg-[#252C35] px-4 py-2">
@@ -203,7 +204,7 @@ export default function CheckoutPage({
           <div className="space-y-5 p-6">
             <div className="flex items-center gap-4 rounded-2xl border border-[#E6D5BC] bg-[#FAF6F0] p-4">
               <img
-                src={getSafeCampImage(confirmedReceipt.campImage)}
+                src={getSafeCampImage(confirmedReceipt.campImage, confirmedReceipt.placeType)}
                 alt={confirmedReceipt.campName}
                 className="h-20 w-24 rounded-xl object-cover"
               />
@@ -576,12 +577,15 @@ export default function CheckoutPage({
 
             <div className="flex gap-3.5 border-b border-[#F3EADC] pb-4">
               <img
-                src={getSafeCampImage(camp.image)}
+                src={getSafeCampImage(camp.image, camp.placeType)}
                 alt={camp.name}
                 className="h-20 w-24 shrink-0 rounded-2xl object-cover"
               />
               <div>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full bg-[#181D24] px-2.5 py-0.5 text-[11px] font-bold text-[#E6B865]">
+                    {camp.placeType || 'مخيم'}
+                  </span>
                   <span className="rounded-full bg-[#F3EADC] px-2.5 py-0.5 text-[11px] font-bold text-[#A97828]">
                     {camp.category}
                   </span>

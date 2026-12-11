@@ -1,6 +1,6 @@
 import React from 'react';
-import { Search, SlidersHorizontal, RotateCcw, MapPin, Users, Banknote } from 'lucide-react';
-import { REGION_OPTIONS, CATEGORY_OPTIONS } from '../data/camps';
+import { Search, SlidersHorizontal, RotateCcw, MapPin, Users, Banknote, Building2 } from 'lucide-react';
+import { REGION_OPTIONS, CATEGORY_OPTIONS, PLACE_TYPE_FILTERS } from '../data/camps';
 import { formatSAR } from '../utils/storage';
 
 export default function FilterBar({
@@ -13,6 +13,7 @@ export default function FilterBar({
   const regions = allRegions?.length ? allRegions : REGION_OPTIONS;
   const hasActiveFilters =
     filters.search ||
+    (filters.placeType && filters.placeType !== 'الكل') ||
     filters.region !== 'الكل' ||
     filters.category !== 'الكل' ||
     filters.maxPrice < 3000;
@@ -26,10 +27,10 @@ export default function FilterBar({
           </div>
           <div>
             <h2 className="text-base font-extrabold text-[#181D24] sm:text-lg">
-              ابحث وفلتر المخيمات
+              ابحث وفلتر الأماكن
             </h2>
             <p className="text-xs text-[#64707D]">
-              عرض <span className="font-bold text-[#A97828]">{totalCount}</span> مخيم متاح للحجز
+              عرض <span className="font-bold text-[#A97828]">{totalCount}</span> مكان متاح للحجز
             </p>
           </div>
         </div>
@@ -44,6 +45,34 @@ export default function FilterBar({
             <span>إعادة ضبط الفلاتر</span>
           </button>
         )}
+      </div>
+
+      {/* Place Type Filter Tabs: الكل، الشاليهات، الاستراحات، المخيمات */}
+      <div className="mb-4">
+        <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[#4A5562]">
+          <Building2 className="h-3.5 w-3.5 text-[#A97828]" />
+          <span>التصفية حسب النوع</span>
+        </label>
+        <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#E6D5BC] bg-[#FAF6F0]/60 p-1.5 sm:grid-cols-4">
+          {PLACE_TYPE_FILTERS.map((item) => {
+            const currentType = filters.placeType || 'الكل';
+            const active = currentType === item.value;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => onChange({ ...filters, placeType: item.value })}
+                className={`rounded-lg py-2 text-xs font-extrabold transition ${
+                  active
+                    ? 'bg-[#181D24] text-[#E6B865] shadow-sm'
+                    : 'text-[#4A5562] hover:bg-[#F3EADC]'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">

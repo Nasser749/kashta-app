@@ -21,7 +21,7 @@ export default function TermsPage({ onBack, onOpenRefund }) {
           </div>
           <h1 className="text-2xl font-black sm:text-3xl">الشروط والأحكام العامة</h1>
           <p className="mt-2 text-sm text-[#C7B8A1]">
-            باستخدامك منصة كشتة لحجز وتأجير المخيمات البرية، فإنك توافق على الشروط التالية.
+            باستخدامك منصة هنا لحجز وتأجير المخيمات البرية، فإنك توافق على الشروط التالية.
           </p>
         </div>
 
@@ -29,7 +29,7 @@ export default function TermsPage({ onBack, onOpenRefund }) {
           <section className="rounded-2xl border border-[#F3EADC] bg-[#FAF6F0]/50 p-5">
             <h2 className="mb-2 text-base font-extrabold text-[#181D24]">1. استخدام المنصة</h2>
             <p>
-              تعمل منصة كشتة كوسيط إلكتروني موثوق يربط بين ملاك المخيمات البرية في المملكة العربية السعودية والعملاء الراغبين في الاستئجار.
+              تعمل منصة هنا كوسيط إلكتروني موثوق يربط بين ملاك المخيمات البرية في المملكة العربية السعودية والعملاء الراغبين في الاستئجار.
             </p>
           </section>
 

@@ -1,4 +1,4 @@
-import { IMAGE_PRESETS } from '../data/camps';
+import { DEFAULT_IMAGE_BY_TYPE, IMAGE_PRESETS } from '../data/camps';
 
 const ALLOWED_GOOGLE_MAPS_HOSTS = new Set([
   'google.com',
@@ -12,6 +12,9 @@ const ALLOWED_GOOGLE_MAPS_HOSTS = new Set([
 ]);
 
 const ALLOWED_LOCAL_IMAGES = new Set(IMAGE_PRESETS.map((p) => p.url));
+const CAMP_TENT_PRESET_IMAGES = new Set(
+  IMAGE_PRESETS.filter((p) => p.placeType === 'مخيم').map((p) => p.url)
+);
 
 const COORDS_REGEX = /^\s*(-?\d{1,2}(?:\.\d{1,8})?)\s*,\s*(-?\d{1,3}(?:\.\d{1,8})?)\s*$/;
 
@@ -157,11 +160,42 @@ export function getSafeGoogleMapsUrl(candidateUrl, fallbackRegion = 'الممل�
 }
 
 /**
- * Runtime safe getter for camp images so untrusted external tracking URLs or schemes cannot be injected.
+ * Runtime safe getter for place images:
+ * - Preserves any valid host-uploaded image (data:image/* or https:// image URL).
+ * - Maps default images appropriately by placeType (modern building/pool for شاليه & استراحة,
+ *   existing tent images for مخيم) without altering host-uploaded photos.
  */
-export function getSafeCampImage(candidateUrl) {
-  if (typeof candidateUrl === 'string' && ALLOWED_LOCAL_IMAGES.has(candidateUrl)) {
-    return candidateUrl;
+export function getSafeCampImage(candidateUrl, placeType = 'مخيم') {
+  const typeDefault = DEFAULT_IMAGE_BY_TYPE[placeType] || DEFAULT_IMAGE_BY_TYPE['مخيم'];
+
+  if (typeof candidateUrl === 'string') {
+    const trimmed = candidateUrl.trim();
+
+    // Preserve host-uploaded base64 data URLs (PNG, JPEG, WebP, GIF)
+    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(trimmed)) {
+      return trimmed;
+    }
+
+    // Preserve host-uploaded external HTTPS image URLs
+    if (trimmed.startsWith('https://')) {
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) {
+          return parsed.toString();
+        }
+      } catch {
+        // fall through to default
+      }
+    }
+
+    // Local preset image handling: if place is شاليه or استراحة and had a default tent preset, use its type default
+    if (ALLOWED_LOCAL_IMAGES.has(trimmed)) {
+      if ((placeType === 'شاليه' || placeType === 'استراحة') && CAMP_TENT_PRESET_IMAGES.has(trimmed)) {
+        return typeDefault;
+      }
+      return trimmed;
+    }
   }
-  return IMAGE_PRESETS[0].url;
+
+  return typeDefault;
 }

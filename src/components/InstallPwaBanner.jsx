@@ -75,7 +75,7 @@ export default function InstallPwaBanner({ isGuideOpen, onOpenGuide, onCloseGuid
                   تثبيت التطبيق على جوالك
                 </p>
                 <p className="hidden text-[11px] text-[#C7B8A1] sm:block">
-                  احفظ تطبيق كشتة على شاشة الآيفون أو الأندرويد لتجربة أسرع وتصفح مريح في البر
+                  احفظ التطبيق على شاشة الآيفون أو الأندرويد لتصفح الشاليهات والاستراحات والمخيمات وحجز المكان المناسب لك بسهولة
                 </p>
               </div>
             </div>
@@ -125,13 +125,13 @@ export default function InstallPwaBanner({ isGuideOpen, onOpenGuide, onCloseGuid
               <div className="flex items-center gap-3">
                 <img
                   src="/icons/pwa-192x192.png"
-                  alt="أيقونة تطبيق كشتة"
+                  alt="أيقونة تطبيق هنا"
                   className="h-11 w-11 rounded-xl border border-[#C8963E]/50"
                 />
                 <div>
                   <h3 className="text-base font-black text-white">تثبيت التطبيق على جوالك</h3>
                   <p className="text-xs text-[#C7B8A1]">
-                    تطبيق كشتة يعمل كتطبيق أصلي على آيفون وأندرويد
+                    تطبيق هنا يعمل كتطبيق أصلي على آيفون وأندرويد
                   </p>
                 </div>
               </div>

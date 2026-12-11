@@ -123,7 +123,7 @@ export default function ContactPage({ onBack }) {
                 <div>
                   <p className="font-extrabold">تم استلام رسالتك بنجاح!</p>
                   <p className="mt-0.5 text-xs font-semibold text-emerald-700">
-                    شكراً لتواصلك مع منصة كشتة، سنتواصل معك قريباً عبر الجوال أو البريد الإلكتروني.
+                    شكراً لتواصلك مع منصة هنا، سنتواصل معك قريباً عبر الجوال أو البريد الإلكتروني.
                   </p>
                 </div>
               </div>

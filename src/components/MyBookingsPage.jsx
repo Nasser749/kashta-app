@@ -111,12 +111,15 @@ export default function MyBookingsPage({
                 <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex items-start gap-4">
                     <img
-                      src={getSafeCampImage(booking.campImage)}
+                      src={getSafeCampImage(booking.campImage, booking.placeType)}
                       alt={booking.campName}
                       className="h-24 w-28 shrink-0 rounded-2xl object-cover"
                     />
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-[#181D24] px-2.5 py-0.5 text-[11px] font-extrabold text-[#E6B865]">
+                          {booking.placeType || 'مخيم'}
+                        </span>
                         <span
                           className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
                             isCancelled

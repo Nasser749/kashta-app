@@ -12,6 +12,8 @@ import HostDashboard from './components/HostDashboard';
 import RefundPolicyPage from './components/RefundPolicyPage';
 import ContactPage from './components/ContactPage';
 import TermsPage from './components/TermsPage';
+import AuthPage, { mapSupabaseAuthError } from './components/AuthPage';
+import { supabase } from './utils/supabase';
 import { INITIAL_CAMPS } from './data/camps';
 import {
   fetchBookingsFromSupabase,
@@ -24,6 +26,7 @@ import {
 
 const DEFAULT_FILTERS = {
   search: '',
+  placeType: 'الكل',
   region: 'الكل',
   category: 'الكل',
   maxPrice: 3000,
@@ -37,6 +40,104 @@ export default function App() {
   const [selectedCampId, setSelectedCampId] = useState(null);
   const [draftBooking, setDraftBooking] = useState(null);
   const [isInstallGuideOpen, setIsInstallGuideOpen] = useState(false);
+
+  // Real Supabase Auth session state (no local/mock user fallback)
+  const [authSession, setAuthSession] = useState(null);
+  const [authLoading, setAuthLoading] = useState(Boolean(supabase));
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [hasRecoverySession, setHasRecoverySession] = useState(false);
+  const [authUrlError, setAuthUrlError] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
+
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashStr = window.location.hash.replace(/^#/, '');
+    const hashParams = new URLSearchParams(hashStr);
+
+    const urlErrDesc =
+      hashParams.get('error_description') || searchParams.get('error_description');
+    if (urlErrDesc) {
+      setAuthUrlError(mapSupabaseAuthError({ message: urlErrDesc }));
+      setActiveView('auth-login');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } else if (
+      searchParams.get('auth') === 'reset' ||
+      searchParams.get('type') === 'recovery' ||
+      hashParams.get('type') === 'recovery'
+    ) {
+      setHasRecoverySession(true);
+      setActiveView('auth-reset');
+    }
+
+    if (!supabase) {
+      setAuthLoading(false);
+      return undefined;
+    }
+
+    let mounted = true;
+
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (!mounted) return;
+        const confirmed = Boolean(
+          session?.user && (session.user.email_confirmed_at || session.user.confirmed_at)
+        );
+        setAuthSession(confirmed ? session : null);
+        setAuthLoading(false);
+      })
+      .catch(() => {
+        if (mounted) setAuthLoading(false);
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+
+      if (event === 'PASSWORD_RECOVERY') {
+        setHasRecoverySession(true);
+        setAuthSession(session);
+        setActiveView('auth-reset');
+        return;
+      }
+
+      const confirmed = Boolean(
+        session?.user && (session.user.email_confirmed_at || session.user.confirmed_at)
+      );
+      setAuthSession(confirmed ? session : null);
+      setAuthLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  const authUser = authSession?.user ?? null;
+
+  const handleSignOut = async () => {
+    if (!supabase || isSigningOut) return;
+    setIsSigningOut(true);
+    setAuthNotice('');
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        setAuthNotice(mapSupabaseAuthError(error));
+        return;
+      }
+      setAuthSession(null);
+      setHasRecoverySession(false);
+      setAuthNotice('تم تسجيل الخروج بنجاح.');
+      setTimeout(() => setAuthNotice(''), 3500);
+      if (activeView === 'auth-reset') {
+        setActiveView('listings');
+      }
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
 
   // Sync custom camps and bookings from live Supabase database (with localStorage fallback)
   useEffect(() => {
@@ -63,11 +164,15 @@ export default function App() {
   const filteredCamps = useMemo(() => {
     const query = filters.search.trim().toLowerCase();
     return allCamps.filter((camp) => {
+      const campType = camp.placeType || 'مخيم';
+      if (filters.placeType && filters.placeType !== 'الكل' && campType !== filters.placeType) {
+        return false;
+      }
       if (filters.region !== 'الكل' && camp.region !== filters.region) return false;
       if (filters.category !== 'الكل' && camp.category !== filters.category) return false;
       if (filters.maxPrice < 3000 && camp.pricePerNight > filters.maxPrice) return false;
       if (query) {
-        const haystack = `${camp.name} ${camp.region} ${camp.description} ${camp.amenities.join(' ')}`.toLowerCase();
+        const haystack = `${campType} ${camp.name} ${camp.region} ${camp.description} ${camp.amenities.join(' ')}`.toLowerCase();
         if (!haystack.includes(query)) return false;
       }
       return true;
@@ -128,6 +233,14 @@ export default function App() {
     });
   };
 
+  const handleUpdateCamp = (updatedCamp) => {
+    setCustomCamps((prev) => {
+      const updated = prev.map((c) => (c.id === updatedCamp.id ? updatedCamp : c));
+      saveCustomCamps(updated);
+      return updated;
+    });
+  };
+
   const handleDeleteCustomCamp = (campId) => {
     setCustomCamps((prev) => {
       const updated = prev.filter((c) => c.id !== campId);
@@ -151,9 +264,25 @@ export default function App() {
       />
       <Navbar
         activeView={activeView}
-        onNavigate={navigateTo}
+        onNavigate={(view) => {
+          setAuthUrlError('');
+          navigateTo(view);
+        }}
         bookingsCount={activeBookingsCount}
+        authUser={authUser}
+        authLoading={authLoading}
+        isSigningOut={isSigningOut}
+        onSignOut={handleSignOut}
       />
+
+      {authNotice && (
+        <div
+          role="status"
+          className="border-b border-emerald-200 bg-emerald-50 px-4 py-2.5 text-center text-xs font-extrabold text-emerald-800"
+        >
+          {authNotice}
+        </div>
+      )}
 
       <main className="flex-1">
         {activeView === 'listings' && (
@@ -244,6 +373,7 @@ export default function App() {
             onSyncCamps={setCustomCamps}
             onSyncBookings={setBookings}
             onAddCamp={handleAddCamp}
+            onUpdateCamp={handleUpdateCamp}
             onDeleteCustomCamp={handleDeleteCustomCamp}
             onSelectCamp={handleSelectCamp}
           />
@@ -266,6 +396,30 @@ export default function App() {
             onOpenRefund={() => navigateTo('refund')}
           />
         )}
+
+        {(activeView === 'auth-login' ||
+          activeView === 'auth-signup' ||
+          activeView === 'auth-forgot' ||
+          activeView === 'auth-reset') && (
+          <AuthPage
+            mode={activeView.replace('auth-', '')}
+            initialError={authUrlError}
+            hasRecoverySession={hasRecoverySession}
+            onChangeMode={(nextMode) => {
+              setAuthUrlError('');
+              navigateTo(`auth-${nextMode}`);
+            }}
+            onAuthSuccess={() => {
+              setAuthUrlError('');
+              setHasRecoverySession(false);
+              navigateTo('listings');
+            }}
+            onBack={() => {
+              setAuthUrlError('');
+              navigateTo('listings');
+            }}
+          />
+        )}
       </main>
 
       {/* Footer */}
@@ -279,7 +433,7 @@ export default function App() {
                   <Tent className="h-5 w-5" />
                 </div>
                 <div>
-                  <p className="text-base font-extrabold text-white">منصة كشتة للمخيمات البرية</p>
+                  <p className="text-base font-extrabold text-white">منصة هنا</p>
                   <p className="text-xs text-[#C7B8A1]">المملكة العربية السعودية</p>
                 </div>
               </div>
@@ -376,7 +530,7 @@ export default function App() {
           </div>
 
           <div className="mt-8 border-t border-white/10 pt-5 text-center text-xs text-[#C7B8A1]">
-            © {new Date().getFullYear()} منصة كشتة — جميع الحقوق محفوظة • المملكة العربية السعودية
+            © {new Date().getFullYear()} منصة هنا — جميع الحقوق محفوظة • المملكة العربية السعودية
           </div>
         </div>
       </footer>

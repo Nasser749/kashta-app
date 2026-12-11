@@ -6,7 +6,7 @@ import { getSafeCampImage, getSafeGoogleMapsUrl } from '../utils/security';
 
 export default function CampCard({ camp, onSelect }) {
   const safeMapUrl = getSafeGoogleMapsUrl(camp.googleMapsUrl, camp.region);
-  const safeImage = getSafeCampImage(camp.image);
+  const safeImage = getSafeCampImage(camp.image, camp.placeType);
   const priceDisplay = formatCampPriceDisplay(camp);
   const extras = Array.isArray(camp.extraServices) ? camp.extraServices : [];
 
@@ -26,7 +26,10 @@ export default function CampCard({ camp, onSelect }) {
         <div className="absolute inset-0 bg-gradient-to-t from-[#181D24]/75 via-transparent to-transparent" />
 
         {/* Badges top */}
-        <div className="absolute right-3 top-3 flex items-center gap-2">
+        <div className="absolute right-3 top-3 flex flex-wrap items-center gap-1.5">
+          <span className="rounded-full bg-[#181D24] px-3 py-1 text-xs font-extrabold text-[#E6B865] shadow-sm border border-[#C8963E]/50">
+            {camp.placeType || 'مخيم'}
+          </span>
           <span
             className={`rounded-full px-3 py-1 text-xs font-extrabold shadow-sm ${
               camp.category === 'عوائل'

@@ -20,22 +20,21 @@ export default function HeroSection({ onSelectRegion, onOpenHost }) {
         <div className="max-w-3xl">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#C8963E]/40 bg-[#C8963E]/15 px-3.5 py-1.5 text-xs font-bold text-[#F0C97D] backdrop-blur-sm sm:text-sm">
             <Sparkles className="h-4 w-4" />
-            <span>أجواء الشتاء والكشتات في أرقى مخيمات المملكة</span>
+            <span>خيارات متنوعة من الشاليهات والاستراحات والمخيمات لراحتك وطلعاتك في المملكة</span>
           </div>
 
           <h1 className="text-3xl font-black leading-tight tracking-tight text-white sm:text-5xl">
-            احجز مخيمك البري المثالي
-            <span className="mt-1 block text-[#E6B865]">بخطوات بسيطة وتأكيد فوري</span>
+            منصة حجز الشاليهات والاستراحات والمخيمات
+            <span className="mt-1 block text-[#E6B865]">بخطوات بسيطة وتأكيد من المؤجر</span>
           </h1>
 
           <p className="mt-4 max-w-2xl text-base leading-relaxed text-[#E6D5BC]/90 sm:text-lg">
-            اكتشف نخبة المخيمات المجهزة في الثمامة، العلا، القصيم، وحائل، مع تفاصيل دقيقة للمرافق،
-            تقويم التوفر المباشر، والدفع الآمن عبر مدى و Apple Pay بالريال السعودي.
+            اكتشف الشاليهات والاستراحات والمخيمات في وجهات متنوعة داخل المملكة، واطّلع على الصور والمرافق والأسعار والمواعيد المتاحة، ثم احجز وادفع عبر التطبيق بالريال السعودي، ليؤكد المؤجر حجزك.
           </p>
 
           {/* Quick Region Pills */}
           <div className="mt-7">
-            <p className="mb-2.5 text-xs font-bold text-[#C7B8A1]">وجهات الكشتة الأكثر طلباً:</p>
+            <p className="mb-2.5 text-xs font-bold text-[#C7B8A1]">اكتشف وجهتك القادمة:</p>
             <div className="flex flex-wrap gap-2">
               {REGION_OPTIONS.slice(0, 5).map((region) => (
                 <button
@@ -60,7 +59,7 @@ export default function HeroSection({ onSelectRegion, onOpenHost }) {
               href="#camps-section"
               className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-l from-[#D9A74A] to-[#C8963E] px-6 py-3 text-sm font-extrabold text-[#181D24] shadow-lg shadow-[#C8963E]/25 transition hover:brightness-105"
             >
-              <span>تصفح المخيمات</span>
+              <span>تصفح الأماكن</span>
               <ArrowDown className="h-4 w-4" />
             </a>
             <button
@@ -68,12 +67,12 @@ export default function HeroSection({ onSelectRegion, onOpenHost }) {
               onClick={onOpenHost}
               className="inline-flex items-center gap-2 rounded-xl border border-[#E6D5BC]/30 bg-white/5 px-5 py-3 text-sm font-bold text-[#FAF6F0] backdrop-blur-sm transition hover:border-[#C8963E] hover:bg-white/10"
             >
-              <span>هل لديك مخيم؟ أضفه الآن</span>
+              <span>هل لديك شاليه أو استراحة أو مخيم؟ أضفه الآن</span>
             </button>
 
             <div className="flex items-center gap-2 text-xs font-medium text-[#C7B8A1] sm:mr-2">
               <ShieldCheck className="h-4 w-4 text-[#E6B865]" />
-              <span>حجز فوري بالريال السعودي (SAR)</span>
+              <span>حجز بالريال السعودي (SAR)</span>
             </div>
           </div>
         </div>

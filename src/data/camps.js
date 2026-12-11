@@ -33,17 +33,35 @@ export const REGION_OPTIONS = [
 
 export const CATEGORY_OPTIONS = ['عوائل', 'عزاب'];
 
+export const PLACE_TYPE_OPTIONS = ['شاليه', 'استراحة', 'مخيم'];
+
+export const PLACE_TYPE_FILTERS = [
+  { value: 'الكل', label: 'الكل' },
+  { value: 'شاليه', label: 'الشاليهات' },
+  { value: 'استراحة', label: 'الاستراحات' },
+  { value: 'مخيم', label: 'المخيمات' },
+];
+
+export const DEFAULT_IMAGE_BY_TYPE = {
+  شاليه: '/images/chalet-modern.jpg',
+  استراحة: '/images/istraha-modern.jpg',
+  مخيم: '/images/camp-thumamah.jpg',
+};
+
 export const IMAGE_PRESETS = [
-  { label: 'مخيم الثمامة الفاخر', url: '/images/camp-thumamah.jpg' },
-  { label: 'مخيم العلا الصحراوي', url: '/images/camp-alula.jpg' },
-  { label: 'مخيم القصيم العائلي', url: '/images/camp-qassim.jpg' },
-  { label: 'مخيم حائل التراثي', url: '/images/camp-hail.jpg' },
-  { label: 'مخيم نصف القمر', url: '/images/camp-khobar.jpg' },
+  { label: 'شاليه حديث بمسبح', url: '/images/chalet-modern.jpg', placeType: 'شاليه' },
+  { label: 'استراحة حديثة بمسبح', url: '/images/istraha-modern.jpg', placeType: 'استراحة' },
+  { label: 'مخيم الثمامة الفاخر', url: '/images/camp-thumamah.jpg', placeType: 'مخيم' },
+  { label: 'مخيم العلا الصحراوي', url: '/images/camp-alula.jpg', placeType: 'مخيم' },
+  { label: 'مخيم القصيم العائلي', url: '/images/camp-qassim.jpg', placeType: 'مخيم' },
+  { label: 'مخيم حائل التراثي', url: '/images/camp-hail.jpg', placeType: 'مخيم' },
+  { label: 'مخيم نصف القمر', url: '/images/camp-khobar.jpg', placeType: 'مخيم' },
 ];
 
 export const INITIAL_CAMPS = [
   {
     id: 'camp-thumamah-royal',
+    placeType: 'مخيم',
     name: 'مخيم رمال الثمامة الملكي',
     region: 'الرياض - الثمامة',
     category: 'عوائل',
@@ -71,6 +89,7 @@ export const INITIAL_CAMPS = [
   },
   {
     id: 'camp-alula-canyon',
+    placeType: 'مخيم',
     name: 'نُزل صخور العلا الصحراوي',
     region: 'العلا',
     category: 'عوائل',
@@ -97,6 +116,7 @@ export const INITIAL_CAMPS = [
   },
   {
     id: 'camp-qassim-mithnab',
+    placeType: 'مخيم',
     name: 'مخيم ليالي المذنب البرّي',
     region: 'القصيم - المذنب',
     category: 'عوائل',
@@ -123,6 +143,7 @@ export const INITIAL_CAMPS = [
   },
   {
     id: 'camp-hail-aja',
+    placeType: 'مخيم',
     name: 'مخيم قمم أجا التراثي',
     region: 'حائل',
     category: 'عزاب',
@@ -149,6 +170,7 @@ export const INITIAL_CAMPS = [
   },
   {
     id: 'camp-khobar-halfmoon',
+    placeType: 'مخيم',
     name: 'مخيم كثبان نصف القمر',
     region: 'الشرقية - نصف القمر',
     category: 'عوائل',
@@ -174,6 +196,7 @@ export const INITIAL_CAMPS = [
   },
   {
     id: 'camp-thumamah-shabab',
+    placeType: 'مخيم',
     name: 'مخيم الواحة للشباب',
     region: 'الرياض - الثمامة',
     category: 'عزاب',

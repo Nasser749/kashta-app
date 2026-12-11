@@ -30,7 +30,7 @@ export default function RefundPolicyPage({ onBack, onContact }) {
           </div>
           <h1 className="text-2xl font-black sm:text-3xl">سياسة الإلغاء والاسترجاع</h1>
           <p className="mt-2 text-sm text-[#C7B8A1]">
-            توضح هذه السياسة ضوابط إلغاء حجوزات المخيمات البرية وآلية استرداد المدفوعات عبر منصة كشتة.
+            توضح هذه السياسة ضوابط إلغاء حجوزات المخيمات البرية وآلية استرداد المدفوعات عبر منصة هنا.
           </p>
         </div>
 

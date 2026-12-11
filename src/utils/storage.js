@@ -1,6 +1,7 @@
 import {
   CATEGORY_OPTIONS,
   INITIAL_CAMPS,
+  PLACE_TYPE_OPTIONS,
   PRICING_TYPE_OPTIONS,
   REGION_OPTIONS,
 } from '../data/camps';
@@ -156,6 +157,8 @@ export function sanitizeCampRecord(raw, hostProfileId) {
   const region = REGION_OPTIONS.includes(regionVal) ? regionVal : REGION_OPTIONS[0];
   const categoryVal = raw.category;
   const category = CATEGORY_OPTIONS.includes(categoryVal) ? categoryVal : CATEGORY_OPTIONS[0];
+  const rawPlaceType = sanitizePlainText(String(raw.placeType ?? raw.place_type ?? ''), 20);
+  const placeType = PLACE_TYPE_OPTIONS.includes(rawPlaceType) ? rawPlaceType : 'مخيم';
 
   const rawPrice = raw.pricePerNight ?? raw.price_per_night;
   const parsedPrice = Number(rawPrice);
@@ -201,6 +204,7 @@ export function sanitizeCampRecord(raw, hostProfileId) {
   return {
     id: safeId,
     dbId: rawId || safeId,
+    placeType,
     name: sanitizePlainText(raw.name, 100) || 'مخيم بري',
     region,
     category,
@@ -211,7 +215,7 @@ export function sanitizeCampRecord(raw, hostProfileId) {
     capacity,
     rating: Math.min(5, Math.max(1, Number(raw.rating) || 5.0)),
     reviewsCount: Math.max(1, Math.floor(Number(rawReviewsCount) || 1)),
-    image: getSafeCampImage(raw.image),
+    image: getSafeCampImage(raw.image, placeType),
     hostName: sanitizePlainText(rawHostName, 80) || 'مؤجر معتمد',
     coordinates: sanitizePlainText(raw.coordinates, 60) || '25.2410° N, 46.6520° E',
     googleMapsUrl: getSafeGoogleMapsUrl(rawMapUrl, region),
@@ -270,12 +274,17 @@ export function sanitizeBookingRecord(raw, renterProfileId) {
 
   const status = raw.status === 'ملغي' ? 'ملغي' : 'مؤكد';
 
+  const bookingPlaceType = PLACE_TYPE_OPTIONS.includes(raw.placeType ?? raw.place_type)
+    ? (raw.placeType ?? raw.place_type)
+    : 'مخيم';
+
   // Explicitly whitelist ONLY non-sensitive booking fields (never card numbers, CVV, expiry, or passwords)
   return {
     id: sanitizePlainText(String(raw.id || ''), 40) || generateLocalId('KSH'),
     campId: sanitizePlainText(String(raw.campId ?? raw.camp_id ?? ''), 80),
+    placeType: bookingPlaceType,
     campName: sanitizePlainText(raw.campName ?? raw.camp_name, 100) || 'مخيم بري',
-    campImage: getSafeCampImage(raw.campImage ?? raw.camp_image),
+    campImage: getSafeCampImage(raw.campImage ?? raw.camp_image, bookingPlaceType),
     region: sanitizePlainText(raw.region, 80),
     category: CATEGORY_OPTIONS.includes(raw.category) ? raw.category : CATEGORY_OPTIONS[0],
     checkIn: /^\d{4}-\d{2}-\d{2}$/.test(checkIn) ? checkIn : '',
@@ -439,6 +448,7 @@ function toSupabaseCampRow(camp, includeExtended = true) {
     host_profile_id: camp.hostProfileId,
   };
   if (includeExtended) {
+    base.place_type = camp.placeType || 'مخيم';
     base.pricing_type = camp.pricingType;
     base.custom_package_label = camp.customPackageLabel;
     base.extra_services = camp.extraServices;
@@ -576,6 +586,81 @@ export async function insertCampToSupabase(rawCamp) {
       ? sanitizeCampRecord({ ...cleanCamp, ...data }, hostProfileId) || cleanCamp
       : cleanCamp;
     saveCustomCamps([savedCamp, ...existingLocal.filter((c) => c.id !== cleanCamp.id)]);
+    return { camp: savedCamp, syncedToCloud: true };
+  } catch (error) {
+    return { camp: cleanCamp, syncedToCloud: false, error };
+  }
+}
+
+/**
+ * Updates an existing custom place in localStorage and Supabase `camps` table.
+ */
+export async function updateCampInSupabase(rawCamp) {
+  const rawMapUrl = rawCamp?.googleMapsUrl ?? rawCamp?.google_maps_url ?? '';
+  const mapValidation = validateGoogleMapsInput(rawMapUrl);
+  if (!mapValidation.valid) {
+    return {
+      camp: null,
+      syncedToCloud: false,
+      validationError: mapValidation.error,
+    };
+  }
+
+  const { hostProfileId } = getRoleSessions();
+  const cleanCamp = sanitizeCampRecord(
+    {
+      ...rawCamp,
+      googleMapsUrl: mapValidation.url,
+      coordinates: mapValidation.coordinates || rawCamp?.coordinates,
+    },
+    hostProfileId
+  );
+
+  if (!cleanCamp) {
+    return { camp: null, syncedToCloud: false, validationError: 'بيانات المكان غير صالحة.' };
+  }
+
+  const existingLocal = loadCustomCamps();
+  const updatedLocal = existingLocal.some((c) => c.id === cleanCamp.id)
+    ? existingLocal.map((c) => (c.id === cleanCamp.id ? cleanCamp : c))
+    : [cleanCamp, ...existingLocal];
+  saveCustomCamps(updatedLocal);
+
+  if (!supabase) {
+    return { camp: cleanCamp, syncedToCloud: false };
+  }
+
+  try {
+    const dbTargetId = cleanCamp.dbId || cleanCamp.id;
+    let { data, error } = await supabase
+      .from('camps')
+      .update(toSupabaseCampRow(cleanCamp, true))
+      .eq('id', dbTargetId)
+      .select()
+      .maybeSingle();
+
+    if (error && error.code === 'PGRST204') {
+      const retry = await supabase
+        .from('camps')
+        .update(toSupabaseCampRow(cleanCamp, false))
+        .eq('id', dbTargetId)
+        .select()
+        .maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) {
+      return { camp: cleanCamp, syncedToCloud: false, error };
+    }
+    const savedCamp = data
+      ? sanitizeCampRecord({ ...cleanCamp, ...data }, hostProfileId) || cleanCamp
+      : cleanCamp;
+    saveCustomCamps(
+      existingLocal.some((c) => c.id === cleanCamp.id)
+        ? existingLocal.map((c) => (c.id === cleanCamp.id ? savedCamp : c))
+        : [savedCamp, ...existingLocal]
+    );
     return { camp: savedCamp, syncedToCloud: true };
   } catch (error) {
     return { camp: cleanCamp, syncedToCloud: false, error };

@@ -29,7 +29,7 @@ const TODAY_STR = '2026-12-07';
 
 export default function CampDetails({ camp, bookings, onBack, onProceedCheckout }) {
   const safeMapUrl = getSafeGoogleMapsUrl(camp.googleMapsUrl, camp.region);
-  const safeImage = getSafeCampImage(camp.image);
+  const safeImage = getSafeCampImage(camp.image, camp.placeType);
   const priceDisplay = formatCampPriceDisplay(camp);
   const availableExtras = useMemo(
     () => (Array.isArray(camp.extraServices) ? camp.extraServices : []),
@@ -177,6 +177,9 @@ export default function CampDetails({ camp, bookings, onBack, onProceedCheckout 
               <div className="absolute bottom-5 right-5 left-5 flex flex-wrap items-end justify-between gap-4 text-white">
                 <div>
                   <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <span className="rounded-full border border-[#C8963E]/60 bg-[#181D24] px-3 py-1 text-xs font-extrabold text-[#E6B865]">
+                      {camp.placeType || 'مخيم'}
+                    </span>
                     <span className="rounded-full bg-[#C8963E] px-3 py-1 text-xs font-extrabold text-[#181D24]">
                       {camp.category}
                     </span>
